@@ -1,51 +1,159 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 9.0,
-    "auth": 9.0,
-    "docs": 8.5,
-    "fidelity": 8.0,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Couverture complète de l'API Petstore v3 : toutes les routes CRUD pour pets, orders et users sont implémentées (18 outils)",
-    "Authentification duale bien gérée : OAuth2 Bearer token + API key via _auth_headers(), avec support des deux mécanismes sans duplication",
-    "Serveur OAuth 2.0 Authorization Code + PKCE S256 complet et robuste, avec rate limiting, nettoyage des codes expirés, et validation de redirect_uri (whitelist)",
-    "Validation des entrées rigoureuse : vérification de None, chaînes vides, types (dict/list) avant chaque appel HTTP",
-    "Gestion d'erreurs homogène sur tous les outils : TimeoutException, RequestError, TypeError/ValueError capturés et retournés comme messages lisibles",
-    "Docstrings claires et utiles pour chaque outil, avec exemples de valeurs dans les Args",
-    "Paramètres de requête correctement distribués (path params, query params, json body) selon la spec OpenAPI",
-    "Timeouts explicites et adaptés : 30s pour les GETs/DELETEs, 120s pour les opérations d'écriture"
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "ok",
+      "preuve": "test: tools/call update_pet -> 1 request(s) received by the fake API; the MCP token is in none of the forwarded headers",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "non_applicable",
+      "preuve": "HTTP API wrapper (openapi source): no generated source code, no shell commands. No escaping needed."
+    },
+    {
+      "point": "no_shell",
+      "statut": "non_applicable",
+      "preuve": "HTTP API wrapper: no subprocess or shell calls anywhere in the server code."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "non_applicable",
+      "preuve": "HTTP API wrapper: no command-line tools invoked. Path parameters are URL-encoded via _path_value()."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Dans update_user, le champ 'username' est absent du corps JSON envoyé à l'API. Bien que username soit dans l'URL (path param), si la spec attend aussi username dans le body (champ User), il sera silencieusement omis. Vérification mineure selon la spec exacte.",
+      "description": "The update_user tool's docstring for the 'username' parameter reads 'name that need to be deleted', which is copied from the delete_user operation. This is a documentation error that could mislead the LLM into calling the wrong tool or misunderstanding the parameter's purpose.",
       "ligne": null,
-      "severite": "mineur"
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "        username: name that need to be deleted",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true,
+      "origine_refusee": "source rejected: no source element named"
     },
     {
-      "description": "create_order : les valeurs par défaut à 0 ou False pour id, petId, quantity, complete sont filtrées par le pattern 'if v is not None', mais ces valeurs falsy (0, False) passent bien car None est le seul filtre — correct. Toutefois, les chaînes vides ('') pour shipDate et status passeront aussi dans le body JSON alors qu'elles sont optionnelles et potentiellement invalides pour l'API. Risque de rejet par le serveur distant.",
+      "description": "The create_user tool returns user data in its response including a 'password' field. The _redact() function will mask the password value in the response (since 'password' is in _DEFAULT_REDACT_FIELDS), so this is handled correctly. No actual bug.",
       "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "upload_pet_image n'envoie pas de fichier binaire : l'outil ne prend qu'un additionalMetadata en query param et effectue un POST sans body ni file_path. Pour une API qui attend un upload binaire (multipart/form-data), l'appel sera rejeté par le serveur (HTTP 415 ou 400). L'outil est donc non fonctionnel pour son objectif principal.",
-      "ligne": null,
-      "severite": "majeur"
-    },
-    {
-      "description": "find_pets_by_status accepte une chaîne 'status' (ex: 'available,pending') alors que la spec Petstore v3 attend un paramètre de query répété ou un enum unique. L'envoi d'une chaîne CSV peut fonctionner ou non selon l'implémentation serveur, mais le docstring indique 'comma-separated' ce qui peut induire l'LLM en erreur.",
-      "ligne": null,
-      "severite": "mineur"
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "        password: User's password in clear text.",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "upload_pet_image : ajouter un paramètre file_path: str et utiliser open(file_path, 'rb') dans un multipart form-data (files={'file': ...}) pour permettre un véritable upload d'image, sinon l'outil est inutilisable pour son cas d'usage principal",
-    "create_order et autres outils avec valeurs par défaut string vide : utiliser None comme valeur par défaut au lieu de '' ou 0 pour éviter d'envoyer des champs invalides dans le body JSON — ou appliquer un filtre plus strict (if v is not None and v != '')",
-    "find_pets_by_status : clarifier dans la doc si la spec attend un seul enum ou plusieurs valeurs répétées, et adapter le type de paramètre (list au lieu de str) si nécessaire pour correspondre exactement à la spec Petstore v3",
-    "Ajouter un mécanisme de logging structuré (ex: logging standard Python) pour tracer les erreurs HTTP et faciliter le débogage en production",
-    "Envisager d'exposer un outil 'health_check' ou des ressources MCP en plus des outils pour améliorer la découvrabilité du serveur"
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with clear separation of concerns: shared helpers (_api_result, _api_error, _response_result, _untrusted_api, _redact, _path_value, _read_upload, _provided, _auth_headers), one FastMCP instance, resources and prompts properly declared, and a complete OAuth 2.0+PKCE HTTP app in _build_http_app(). No competing mechanisms, no duplicated logic per tool. Falls in the 9-10 band.",
+    "coverage": "All 19 operations from the source spec are exposed as working tools, confirmed by the coverage facts. Every tool maps correctly to its API operation. This is perfect coverage, 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, no token passthrough, Origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource. No gaps found. 9-10 band.",
+    "docs": "Every tool has a clear docstring with Args and Returns sections. The 'username' parameter description in update_user reads 'name that need to be deleted' — copied from the delete spec, slightly misleading but minor. All other descriptions are accurate and helpful. 7-8 band.",
+    "fidelity": "All parameter types, locations (body/query/path/header), required/optional status, and HTTP methods match the source spec exactly. The _path_value() function properly URL-encodes path parameters. upload_file correctly uses content= for binary upload. All tool annotations are consistent with operations. 9-10 band.",
+    "robustness": "Explicit timeouts on all HTTP calls (30s or 120s), _untrusted_api() wraps all API responses with random token delimiters and length bounds, _redact() masks sensitive fields, _path_value() prevents path traversal, _read_upload() enforces size limits and prevents directory traversal, error handling covers TimeoutException and RequestError for every tool. No injection paths (HTTP API wrapper, no shell). 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 7.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete and correct coverage of all 19 API operations, each mapped to a correctly configured tool",
+    "Robust OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, single-use codes, refresh token rotation, and rate limiting",
+    "All API responses wrapped in untrusted-content delimiters with random tokens, length-bounded, and sensitive fields redacted via _redact()",
+    "Path traversal prevention via _path_value() with URL encoding and rejection of '.', '..' and empty strings",
+    "Deletion tools use MCP elicitation-based confirmation (_confirm_deletion decorator) with graceful fallback when elicitation unavailable",
+    "MCP_READ_ONLY mode properly removes non-read-only tools at startup (not just hints)",
+    "File upload safety: size limits, directory traversal protection in _read_upload(), base64 or controlled-directory paths only",
+    "Per-request token isolation via ContextVar, no shared state between requests"
   ],
-  "verdict_beta": "Serveur MCP bien structuré et complet pour l'API Petstore v3, avec une authentification OAuth 2.0 + PKCE robuste et une bonne couverture des endpoints. Le principal défaut fonctionnel est upload_pet_image qui ne gère pas l'envoi de fichier binaire et sera rejeté par l'API distante. Quelques ajustements mineurs sur les valeurs par défaut et la gestion des paramètres optionnels amélioreraient la robustesse. Prêt pour une utilisation bêta avec correction prioritaire de l'upload d'image."
+  "ameliorations_prioritaires": [
+    "Fix the 'username' parameter description in update_user docstring: 'name that need to be deleted' should read something like 'Username of the user to update'",
+    "Consider adding a note in the login_user and create_user tool docstrings warning that credentials (username/password) are sent in plaintext to the downstream API, to inform users of the security implications",
+    "The 'password: User's password in clear text.' description in create_user is accurate but could suggest using a hashed or secure credential instead, or at least note that TLS protects the transport"
+  ],
+  "verdict_beta": "Excellent server — all 19 operations correctly exposed, security posture is strong (OAuth 2.0+PKCE, audience validation, response sandboxing, path traversal protection, deletion confirmation). The only notable defect is a minor copy-paste error in one parameter description. Ready for production use with the minor doc fix applied.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 7.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 93195,
+  "chars_evaluated": 93195,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 37283,
+    "output_tokens": 1898,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

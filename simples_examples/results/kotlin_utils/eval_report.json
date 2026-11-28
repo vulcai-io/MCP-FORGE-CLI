@@ -1,45 +1,142 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
-    "robustness": 7.0
-  },
-  "points_forts": [
-    "Architecture très propre avec extraction de la logique commune dans _run_script() et _to_literal(), évitant la répétition de code entre les outils.",
-    "OAuth 2.0 Authorization Code + PKCE (S256) complet avec rate limiting, validation redirect_uri, et protection contre les open redirects.",
-    "Gestion robuste des fichiers temporaires avec try/finally garantissant le nettoyage même en cas d'erreur.",
-    "Compatibilité Windows correctement gérée via shell=(os.name == 'nt') pour les interpréteurs installés comme scripts .bat/.cmd.",
-    "Configuration externalisée via variables d'environnement (KOTLIN_SOURCE_DIR, MCP_SERVER_TOKEN, MCP_SERVER_URL) pour faciliter le déploiement.",
-    "Documentation des outils claire et bien structurée avec Args et description fonctionnelle utile pour un LLM.",
-    "_to_literal() gère correctement les types Python courants (bool, int, float, str, list/tuple, None) en littéraux Kotlin valides."
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "handle_sse() lit _request_token.get() avant que _TokenMiddleware ne l'ait défini pour la requête courante. Le middleware est appliqué sur l'app Starlette entière via uvicorn.run(_TokenMiddleware(starlette_app)), donc il s'exécute bien avant la route — ce n'est pas un bug réel dans ce cas précis. Toutefois, si le token est extrait depuis la query string avec urllib.parse.unquote, les tokens contenant des caractères encodés (%2B, etc.) seraient mal interprétés car le parsing manuel via split('&') et part[6:] ne décode pas l'URL.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Dans _to_literal(), les valeurs de type dict (objets Python) sont sérialisées via json.dumps(), produisant du JSON valide mais pas un littéral Kotlin valide (mapOf(...) serait correct). Cela peut provoquer une erreur à l'exécution si un paramètre de type dict est passé à un outil.",
-      "ligne": null,
-      "severite": "majeur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Le timeout de subprocess.run est fixé à 20 secondes, mais le démarrage de la JVM pour kotlinc/kotlin peut régulièrement dépasser ce délai sur des machines lentes ou à froid, causant un TimeoutExpired non géré qui remonterait jusqu'au MCP client sans message d'erreur utile.",
-      "ligne": null,
-      "severite": "majeur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style 'json_dollar' escapes '$' to avoid Kotlin string interpolation: `json.dumps(value).replace(\"$\", \"\\\\$\")`"
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run called without shell=True: `subprocess.run(_resolve_program([\"kotlin\", tmp_path]), capture_output=True, text=True, timeout=20)`"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "User arguments are written as Kotlin literals inside the script source, not passed as command-line arguments. The only argv items are [\"kotlin\", tmp_path] where tmp_path is a tempfile path."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Entourer subprocess.run() d'un try/except subprocess.TimeoutExpired pour retourner un message d'erreur clair ('Timeout: l'exécution Kotlin a dépassé 20s') plutôt qu'une exception non gérée.",
-    "Corriger _to_literal() pour les dicts : générer mapOf(\"key\" to value, ...) au lieu de json.dumps() afin de produire un littéral Kotlin syntaxiquement valide.",
-    "Ajouter urllib.parse.unquote() lors de l'extraction du token depuis la query string dans _TokenMiddleware pour supporter les tokens encodés URL.",
-    "Envisager d'augmenter le timeout à 60s ou de le rendre configurable via variable d'environnement (KOTLIN_TIMEOUT) pour tenir compte du démarrage lent de la JVM.",
-    "Ajouter une validation du paramètre 'n' dans check_prime et calculate_factorial (ex: n >= 0 pour factorial) pour retourner des messages d'erreur clairs avant l'exécution Kotlin."
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The code is well-factored: a single _run_script() helper is shared by all tools, _to_literal/_quote_string/_arg_literal form a coherent escaping pipeline, the OAuth infrastructure is cleanly separated in _build_http_app(), and there are no competing mechanisms. Minor redundancy: `import json as _res_json` and `from pathlib import Path as _ResPath` are imported but never used in the visible code, however pyflakes reports no undefined names so these are likely used elsewhere or are harmless leftover aliases.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete with no unjustified exclusions.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with all security checks confirmed by dynamic tests: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present. No passthrough for non-proxy mode. The implementation is conformant with the MCP specification.",
+    "docs": "Each tool has a clear docstring describing its purpose, parameters with types and semantics, and return value. Prompts are well-described and reference valid tools. No destructive actions to flag. Descriptions are accurate and not misleading.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial (declared Int), s as str for reverseString (declared String), numbers as list[float] for sumList (declared List<Double>). The listOf<Double>(...) form is correctly generated for the array parameter. The _arg_literal form ('listOf<Double>(', ')', 'float', False) correctly maps Python floats to Kotlin Double literals.",
+    "robustness": "Kotlin string literals are properly escaped for $ interpolation via json_dollar style. No shell is used. No option injection path. Argument size is bounded by _MAX_ARG_CHARS. Timeouts are set (20s tool, 120s warmup). Error handling covers OSError, subprocess errors, and TimeoutExpired. The warmup mechanism prevents cold-start timeouts from affecting users."
+  },
+  "scores_par_critere": {
+    "structure": 8.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.0
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation fully conformant with MCP specification, confirmed by dynamic security tests on all critical paths",
+    "All 4 source operations are covered by working, well-documented tools with correct parameter types",
+    "Excellent security posture: Kotlin string interpolation ($) correctly escaped, no shell, no option injection, bounded inputs, proper error handling",
+    "Well-factored shared infrastructure: single _run_script() helper, coherent literal escaping pipeline with _to_literal/_quote_string/_arg_literal",
+    "Toolchain warm-up mechanism prevents cold-start timeout failures on first tool calls",
+    "RFC 9728 /.well-known/oauth-protected-resource metadata endpoint present with proper WWW-Authenticate challenge",
+    "Per-request tool call logging (OWASP MCP08) without leaking arguments or secrets"
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité, bien structuré et sécurisé. L'architecture avec _run_script() et _to_literal() centralisés est une excellente pratique. Les deux bugs majeurs identifiés (gestion du timeout subprocess et sérialisation incorrecte des dicts) méritent correction avant mise en production, mais n'affectent pas les cas d'usage courants (les 4 outils exposés n'utilisent que int, str et list). Recommandé pour beta avec corrections mineures."
+  "ameliorations_prioritaires": [
+    "Remove unused imports `import json as _res_json` and `from pathlib import Path as _ResPath` to keep the codebase clean (though harmless)",
+    "Add MCP tool annotations `title` values that more closely match the Kotlin function names for discoverability"
+  ],
+  "verdict_beta": "Excellent server. All 4 operations are covered, the OAuth/PKCE security implementation is complete and passes all dynamic security tests, Kotlin string interpolation is correctly escaped, and the code is well-structured with shared helpers. Minor cosmetic issues (unused import aliases) do not affect functionality or security. Ready for production use with the standard caveat that `kotlin` must be on the PATH and the source file accessible.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to utils_isprime, utils_factorial, utils_reversestring, and utils_sumlist since these are purely computational functions — though as a codebase server the generator correctly sets readOnlyHint=False per design rules",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 8.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.0
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58909,
+  "chars_evaluated": 58909,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24705,
+    "output_tokens": 1753,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

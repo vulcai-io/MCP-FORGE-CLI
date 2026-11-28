@@ -1,48 +1,171 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
-    "robustness": 7.0
-  },
-  "points_forts": [
-    "Architecture ctypes bien pensée avec un helper générique _call() réutilisable et une gestion propre des types C",
-    "Gestion correcte du buffer mutable pour reverse_string avec encodage UTF-8 et dimensionnement en octets (pas en caractères)",
-    "OAuth 2.0 + PKCE S256 complet avec rate limiting, whitelist redirect_uri, nettoyage des codes expirés et validation token",
-    "Middleware _TokenMiddleware propre pour l'injection du token par ContextVar, sans partage entre requêtes",
-    "Documentation des outils claire et orientée usage LLM, avec description des types de retour C++",
-    "Gestion cross-platform des DLL Windows via os.add_dll_directory et chemins MinGW configurables"
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "non_applicable",
+      "preuve": "Tools call a compiled C library via ctypes with typed arguments (c_int, c_long, c_double, c_char_p). No source code is generated or executed; ctypes handles marshalling — no injection path exists."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "No subprocess, os.system, or shell calls anywhere in the file. ctypes is used for library calls, not shell execution."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "No command-line invocation. ctypes calls are typed and use argtypes, preventing option injection."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Dans sum_list, le paramètre 'count' est passé par l'appelant mais rien ne vérifie que count == len(numbers). Si count > len(numbers), la fonction C lira en dehors du tableau alloué (buffer overread/undefined behavior côté C). Il serait plus sûr d'utiliser systématiquement len(numbers) comme count réel.",
-      "ligne": 115,
-      "severite": "majeur"
+      "description": "reverse_string returns void in the source (C function modifies buffer in-place). The tool correctly passes a mutable buffer and reads back the result. However, the tool's docstring states 'Return type: void' and the function signature returns str — this is accurate for the MCP wrapper but could mislead callers into thinking no value is returned. This is a documentation inaccuracy, not a runtime bug. Minor only.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "    Return type: void",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     },
     {
-      "description": "Dans _call(), getattr(lib, func_name, None) ne retourne jamais None pour ctypes.CDLL — getattr sur une CDLL lève AttributeError si la fonction n'existe pas, ou retourne un objet ctypes function (jamais None). La vérification 'if fn is None' est donc inefficace et l'erreur sera une AttributeError non catchée.",
-      "ligne": 52,
-      "severite": "majeur"
-    },
-    {
-      "description": "reverse_string appelle _get_lib() directement sans try/except pour FileNotFoundError, contrairement aux autres outils qui passent par _call(). Une bibliothèque absente provoquera une exception non gérée remontée à l'appelant MCP.",
-      "ligne": 88,
-      "severite": "mineur"
-    },
-    {
-      "description": "sum_list appelle _get_lib() directement sans gérer FileNotFoundError, même remarque que pour reverse_string.",
-      "ligne": 108,
-      "severite": "mineur"
+      "description": "sum_list exposes 'count' as a separate required parameter to the LLM, mirroring the C signature. While technically faithful to the source, this creates a usability issue: callers must manually count array elements and pass the correct count, with a mismatch causing silent data loss (computing sum of only 'count' elements). The validation check `0 <= count <= len(numbers)` mitigates crashes but not incorrect results. This is an inherent source faithfulness concern, minor in severity.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "        count: The number of elements in the numbers array. Must be a non-negative integer matching the array length.",
+      "origine": "generateur",
+      "element_source": {
+        "tool": "sum_list",
+        "sorte": "obligatoire",
+        "parametre": "count",
+        "valeur": "int"
+      },
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true,
+      "origine_refusee": "source rejected: different required flag in the spec",
+      "affirmation_spec": "claim about the spec not verified"
     }
   ],
-  "ameliorations_prioritaires": [
-    "Corriger la détection de fonction introuvable dans _call() en wrappant getattr(lib, func_name) dans un try/except AttributeError au lieu de vérifier None",
-    "Dans sum_list, ignorer le paramètre 'count' fourni par le LLM et utiliser systématiquement len(numbers) pour éviter tout dépassement de tampon côté C",
-    "Envelopper les appels _get_lib() dans reverse_string et sum_list dans un try/except FileNotFoundError pour retourner un message d'erreur cohérent plutôt qu'une exception brute",
-    "Ajouter une validation de type sur les éléments de 'numbers' dans sum_list avant la conversion ctypes (ex: vérifier que tous sont bien des int ou float)"
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single shared _call helper, a _get_lib() lazy loader, proper ctypes typing patterns, and clear separation between tools, infrastructure, and HTTP auth. Only one minor redundancy: `import json as _res_json` and `from pathlib import Path as _ResPath` are imported but unused (the main `json` and `Path` are already imported at the top). This places it in the 7-8 band.",
+    "coverage": "All 4 callable operations from the source are exposed as working MCP tools (is_prime, factorial, reverse_string, sum_list). Coverage is complete with no exclusions needed. Score: 9-10 band.",
+    "auth": "All security tests pass: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. No passthrough issues for a codebase server. Full OAuth 2.0 + PKCE implementation. Score: 9-10 band.",
+    "docs": "Tool descriptions are generally correct and faithful. Minor gaps: is_prime doesn't explain return value semantics (0/1/other), reverse_string says 'Return type: void' without clarifying that the reversed string IS returned, and sum_list doesn't warn callers that count must equal len(numbers) for correct results. These are minor but affect usability. Score: 7-8 band.",
+    "fidelity": "Parameter types are faithfully mapped to ctypes types: c_int for int, c_long for long, c_char_p for char*, c_double* for const double*, c_int for count. The mutable buffer pattern for reverse_string correctly handles in-place modification. All argtypes and restypes match the source declarations. Score: 9-10 band.",
+    "robustness": "Explicit exception handling in _call and reverse_string/sum_list tools. Buffer size uses byte length for UTF-8 correctness. count bounds checked before passing to C. No shell, no injection path, ctypes typing prevents most misuse. The only mild concern is that sum_list with count < len(numbers) silently computes a partial sum (but this is validated to be in range, so it's intentional). Score: 8-9 band."
+  },
+  "scores_par_critere": {
+    "structure": 8.0,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 7.5,
+    "fidelity": 9.5,
+    "robustness": 9.0
+  },
+  "score_global": 8.9,
+  "points_forts": [
+    "Complete coverage: all 4 source operations exposed as working, correctly-typed MCP tools.",
+    "Robust ctypes integration: mutable buffer for reverse_string (UTF-8 byte-aware), typed argtypes/restypes for all tools, exception handling throughout.",
+    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience/expiry validation, origin checking, and login page XSS escaping — all confirmed by dynamic security tests.",
+    "MCP_READ_ONLY mode correctly filters tools by readOnlyHint, enforcing least privilege at the tool registration level.",
+    "Tool call logging (MCP_TOOL_LOG) logs only tool name and outcome, never arguments or secrets (OWASP MCP08 compliant)."
   ],
-  "verdict_beta": "Serveur MCP ctypes de bonne facture avec une architecture solide et une couche OAuth/PKCE complète. Deux bugs majeurs méritent correction avant usage en production : la détection de fonction introuvable via getattr sur ctypes.CDLL est silencieusement défaillante, et le paramètre count de sum_list crée un risque réel de lecture hors-limites côté C. Les corrections sont simples et ciblées."
+  "ameliorations_prioritaires": [
+    "Clarify the return value semantics of is_prime in its docstring (e.g., 'Returns \"1\" if prime, \"0\" if not, or a negative value for invalid input').",
+    "Warn in sum_list's docstring that count must equal len(numbers) for correct results, or consider auto-computing count from the array length to avoid silent partial-sum bugs.",
+    "Remove unused aliases `import json as _res_json` and `from pathlib import Path as _ResPath` (top-level imports already cover these).",
+    "Clarify in reverse_string's docstring that despite 'Return type: void' in C, the tool returns the reversed string as its result."
+  ],
+  "verdict_beta": "High-quality generated server for a C/C++ codebase. All 4 operations are correctly exposed with faithful ctypes mappings, robust error handling, and a complete OAuth 2.0 + PKCE security layer. Only minor documentation gaps prevent a higher score. Ready for use with small improvements to docstrings.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "is_prime is annotated readOnlyHint=True (correct for a pure computation), but the _call helper returns the raw ctypes c_int result converted to str. The return value is the integer (0 or 1 typically), but the docstring doesn't clarify what the return value means (0 = not prime, 1 = prime, or other values). Minor documentation gap.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 1,
+  "scores_bruts": {
+    "score_global": 8.9,
+    "scores_par_critere": {
+      "structure": 8.0,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 7.5,
+      "fidelity": 9.5,
+      "robustness": 9.0
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 47913,
+  "chars_evaluated": 47913,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 21598,
+    "output_tokens": 2353,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

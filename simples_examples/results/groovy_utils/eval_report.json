@@ -1,43 +1,141 @@
 {
-  "score_global": 8.5,
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='groovy' uses single-quote literals, escaping backslashes, single quotes, and control characters as \\uXXXX. Numbers use repr(). Lists use _item_literal with type checking."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"groovy\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tool arguments are written as Groovy literals into the driver script, not passed as command-line arguments. The only argv items are [\"groovy\", tmp_path] where tmp_path is a tempfile path."
+    }
+  ],
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The server is well-factored: a single `_run_script` helper centralises subprocess execution, `_to_literal`/`_quote_string`/`_arg_literal`/`_item_literal` form a coherent literal-encoding hierarchy, and the OAuth infrastructure is entirely in `_build_http_app`. No competing mechanisms or duplicated logic across tools. Minor: `out` variable is computed but never used in `_warm_up`, but this is inconsequential.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete with no unjustified exclusions.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with all security tests passing: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present. No passthrough for codebase server. Conformant implementation.",
+    "docs": "All four tools have clear docstrings describing purpose, the `n`/`s`/`numbers` parameter with constraints, and a return description. Two well-structured prompts are provided. Descriptions are accurate and useful.",
+    "fidelity": "Parameter types match the source: `n: int` for isPrime/factorial (source: integer), `s: str` for reverseString (source: untyped, declared String), `numbers: list[float]` for sumList (source: List<Double>). The list form `('[', ']', 'float', False)` correctly produces Groovy array literals of floats matching List<Double>. All types are faithful to the declared source types.",
+    "robustness": "No shell, no option injection, Groovy string literals properly escaped with `_quote_string(..., 'groovy')`, argument size bounded by `_MAX_ARG_CHARS`, timeout=30s, warmup mechanism handles cold starts. List items type-checked via `_item_literal`. Error messages are clear. No injection path identified."
+  },
   "scores_par_critere": {
     "structure": 9.0,
-    "coverage": 8.5,
+    "coverage": 10.0,
     "auth": 9.5,
     "docs": 8.5,
     "fidelity": 9.0,
-    "robustness": 7.0
+    "robustness": 9.5
   },
+  "score_global": 9.2,
   "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans _run_script() et _to_literal(), évitant la répétition de code dans chaque outil MCP.",
-    "Implémentation OAuth 2.0 complète avec PKCE S256, rate limiting, whitelist de redirect_uri, et nettoyage des codes expirés.",
-    "Gestion robuste des fichiers temporaires avec finally/os.unlink pour garantir le nettoyage même en cas d'erreur.",
-    "Compatibilité Windows correctement gérée via shell=(os.name == 'nt') pour les interpréteurs installés comme scripts .bat/.cmd.",
-    "Vérification de la disponibilité de l'interpréteur Groovy via shutil.which() avant toute exécution.",
-    "Support de la configuration via variables d'environnement (GROOVY_SOURCE_DIR, MCP_SERVER_TOKEN, MCP_SERVER_URL) pour la portabilité."
-  ],
-  "bugs_critiques": [
-    {
-      "description": "Injection de code potentielle : _to_literal() pour les chaînes échappe les apostrophes et backslashes, mais d'autres caractères spéciaux Groovy (ex: ${...} dans une GString) ne sont pas concernés car les chaînes utilisent des guillemets simples (pas de GString). Cependant, si une valeur de type list contient des objets non-string/non-number/non-bool, json.dumps() est appelé comme fallback, ce qui peut produire du JSON invalide en Groovy (ex: true/false vs true/false — OK, mais null vs null — OK, objets imbriqués complexes pourraient poser problème). Risque faible mais présent.",
-      "ligne": 100,
-      "severite": "mineur"
-    },
-    {
-      "description": "Le token extrait depuis le query string dans _TokenMiddleware n'est pas décodé URL (urllib.parse.unquote) avant utilisation, ce qui peut causer une comparaison échouée si le token contient des caractères encodés (ex: +, %, =).",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "La fonction handle_sse lit _request_token.get() avant que le middleware l'ait positionné pour cette requête spécifique — en réalité _TokenMiddleware positionne bien la ContextVar avant d'appeler l'app, donc l'ordre est correct. Pas de bug réel.",
-      "ligne": null,
-      "severite": "mineur"
-    }
+    "Complete and correct coverage of all 4 source operations with well-typed MCP tools",
+    "Full OAuth 2.0 + PKCE server with RFC 9728 metadata, audience/expiry validation, rate limiting, SSRF protection on CIMD fetches, and stateless signed client registration",
+    "Groovy literal escaping is thorough: backslash, single-quote, control chars (\\uXXXX), type-checked list items — no injection path",
+    "Subprocess runs without shell=True, with resolved full program path and timeout; warm-up thread handles JVM cold-start gracefully",
+    "All dynamic security tests pass: token_header_only, all_mcp_routes_authenticated, login_page_escaped, origin_validated, token_audience_and_expiry_checked",
+    "Well-factored shared infrastructure: `_run_script`, `_to_literal`, `_quote_string`, `_arg_literal` avoid per-tool repetition"
   ],
   "ameliorations_prioritaires": [
-    "Ajouter une validation des types d'entrée dans les outils MCP (ex: vérifier que n >= 0 pour factorial, que numbers est bien une liste de nombres) pour retourner des messages d'erreur clairs plutôt que des erreurs Groovy cryptiques.",
-    "Ajouter urllib.parse.unquote() lors de l'extraction du token depuis le query string dans _TokenMiddleware pour gérer correctement les tokens encodés.",
-    "Envisager un timeout configurable via variable d'environnement pour _run_script() (actuellement fixé à 10s), utile pour des calculs Groovy potentiellement longs (ex: factorial de très grands nombres).",
-    "Documenter dans le README les prérequis système (installation de Groovy, configuration de GROOVY_SOURCE_DIR) et fournir un exemple de fichier Utils.groovy attendu."
+    "The `out` variable in `_warm_up` (`out = os.path.join(tmp_dir, \"main\" + ...)`) is computed but never used — minor dead code worth cleaning up",
+    "Tool docstrings say 'Returns: Result of the Groovy function' — a brief indication of the return format (e.g. 'The Groovy boolean/integer/string printed by the function') would be more informative"
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité, bien structuré et sécurisé. L'approche d'exécution de scripts Groovy via subprocess est correctement implémentée avec une gestion propre des ressources temporaires. L'OAuth 2.0 + PKCE est complet et robuste. Les quelques points à améliorer sont mineurs (validation d'entrée, décodage URL du token). Prêt pour un usage beta avec les prérequis système documentés."
+  "verdict_beta": "Excellent generated server. All 4 Groovy utility functions are correctly exposed with faithful parameter types and proper Groovy literal escaping. The OAuth/PKCE infrastructure is complete and conformant, with all dynamic security tests passing. The factored helper architecture avoids per-tool repetition. Only cosmetic issues were found (unused variable, generic return descriptions). Ready for production use with Groovy installed on the PATH.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Missing `readOnlyHint=True` annotation on `utils_isprime` and `utils_reversestring` — these are purely computational functions; while rule 22 notes codebase tools are never marked read-only, an MCP_READ_ONLY mode that exposes these would be useful if they were annotated (this is a minor note, not a bug given _SOURCE_KIND='codebase')",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.0,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58165,
+  "chars_evaluated": 58165,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24567,
+    "output_tokens": 1824,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

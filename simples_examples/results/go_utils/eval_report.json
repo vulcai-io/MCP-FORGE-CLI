@@ -1,46 +1,155 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture Go subprocess bien conçue : extraction de la logique commune dans _run_script() évite la duplication de code entre les outils MCP.",
-    "OAuth 2.0 Authorization Code + PKCE (S256) complet avec rate limiting, whitelist redirect_uri, nettoyage des codes expirés et comparaison sécurisée via secrets.compare_digest().",
-    "Le helper _to_literal() gère correctement les types Python → littéraux Go (bool, int, float, str, list) avec json.dumps pour l'échappement sûr des chaînes.",
-    "Réécriture dynamique du package Go (package main + import fmt) permettant d'exécuter n'importe quel fichier source sans modification préalable.",
-    "Fichier temporaire correctement supprimé dans un bloc finally, évitant les fuites de fichiers sur disque.",
-    "Gestion cross-platform via shell=(os.name == 'nt') documentée et justifiée pour Windows.",
-    "Documentation des outils claire et orientée LLM ('Use this when you need to...').",
-    "Variable d'environnement GO_SOURCE_DIR pour déploiement flexible."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='json' uses json.dumps() for strings; _to_literal handles all Go types safely; _check_arg_size limits input to MCP_MAX_ARG_CHARS"
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"go\", \"run\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True argument anywhere"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "tmp_path is a path from tempfile.NamedTemporaryFile; call_expr is embedded in the Go source as a literal, not passed as a CLI argument; _quote_string prevents breakout"
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "La réécriture du package avec re.sub() remplace 'package main' par 'package main\\n\\nimport \"fmt\"', ce qui ajoute un import fmt en double si le fichier source original contient déjà 'import \"fmt\"'. Cela provoquera une erreur de compilation Go ('imported and not used' ou 'imported twice').",
-      "ligne": 64,
-      "severite": "majeur"
-    },
-    {
-      "description": "_to_literal() retourne 'null' pour None, qui est invalide comme expression Go. Si un paramètre optionnel de type liste est passé comme None, le code Go généré ne compilera pas.",
-      "ligne": 100,
-      "severite": "mineur"
-    },
-    {
-      "description": "handle_sse lit _request_token.get() avant que le middleware _TokenMiddleware ait eu l'occasion de le setter pour cette requête spécifique (le token est setté dans __call__ du middleware, mais la vérification dans handle_sse utilise _request_token.get() qui peut retourner la valeur par défaut '' si le ContextVar n'a pas été setté dans le bon contexte async). Ce pattern est généralement correct avec ContextVar mais mérite vérification selon la version de Python/asyncio.",
+      "description": "The _to_literal function handles integers and floats with repr(), which is correct for most values, but for the 'int' parameter (n) of utils_isprime and utils_factorial, _arg_literal is called with form=None, which calls _to_literal. If the caller passes a Python bool (True/False), repr(True) = 'True' which is not a valid Go integer literal — it would be 'true' or 'false' in Go, not an integer. However, the bool branch is handled first in _to_literal, so bools become 'true'/'false' Go booleans, which would be a type mismatch for int parameters in Go. This is a minor fidelity issue since the Go compiler would reject the call with a type error (returned as a Go error message), not a crash.",
       "ligne": null,
-      "severite": "mineur"
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "    if isinstance(value, bool):\n        return \"true\" if value else \"false\"",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Vérifier si 'import \"fmt\"' est déjà présent dans le fichier source avant de l'ajouter, ou utiliser le package 'goimports' pour gérer les imports automatiquement, afin d'éviter les erreurs de compilation sur des fichiers source qui importent déjà fmt.",
-    "Ajouter une validation d'entrée pour les paramètres critiques : vérifier que n >= 0 pour calculate_factorial (les entiers négatifs provoqueront une erreur Go ou un résultat incorrect selon l'implémentation), et que numbers n'est pas None/vide pour sum_list.",
-    "Ajouter un timeout de compilation plus restrictif ou une limite de taille sur le source_code pour éviter des abus (fichiers source très volumineux ou code Go malveillant injecté via SCRIPT_SOURCE_DIR).",
-    "Le tool sum_list accepte 'list' non typée — utiliser 'list[float]' ou 'list[int | float]' pour une meilleure validation par FastMCP et une meilleure expérience LLM.",
-    "Envisager de mettre en cache les fichiers source Go compilés (go build) plutôt que de relancer 'go run' à chaque appel pour améliorer les performances sur des usages répétés."
+  "justifications_par_critere": {
+    "structure": "The code is very well structured: a single shared _run_script helper eliminates per-tool boilerplate, _to_literal and _arg_literal are factored for literal generation, _resolve_program handles cross-platform execution, and the warmup mechanism is centralized. Imports are clean (no duplicates beyond the intentional 'import json as _res_json' alias), and the OAuth/auth infrastructure is properly encapsulated in _build_http_app. This is solidly in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed by working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). The source facts confirm all 4 are present and correctly mapped. No operations are missing or redundant. Score: 9-10 band.",
+    "auth": "All security tests passed: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource and /mcp variant. WWW-Authenticate carries resource_metadata. No passthrough (codebase server). No hardcoded secrets. OAuth 2.0 + PKCE fully implemented. Score: 9-10 band.",
+    "docs": "Tool docstrings are clear, accurate and describe parameters and return values. Prompts are well-described. No destructive actions are present (codebase utility functions). Descriptions match the source operations faithfully. The only minor note is that the annotations follow the codebase convention (readOnlyHint=False for all, which is deliberate per rule 22). Score: 8-9 band.",
+    "fidelity": "Parameter types match the source: n as int for isprime/factorial, s as str for reversestring, numbers as list[float] for sumlist. The sumlist tool correctly uses the []float64{...} Go literal form. The _to_literal function handles Go types correctly. The only theoretical issue is that a boolean passed to an int parameter would produce a Go type error rather than a Python error, but this is a very edge case with no real impact on common calls. Score: 8-9 band.",
+    "robustness": "No shell is used. Literals are escaped via json.dumps for strings and repr for numbers. _check_arg_size bounds input at MCP_MAX_ARG_CHARS (default 10000). Timeouts are set (20s per call, 120s warmup). Go errors are caught and returned as error strings. The warmup mechanism prevents first-call timeouts. No injection path exists. Score: 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 8.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "All 4 source operations are covered by correctly implemented tools with no gaps or redundancies.",
+    "Excellent security posture: OAuth 2.0 + PKCE, token only from Authorization header, origin validation, login page escaping, audience/expiry checks — all confirmed by dynamic tests.",
+    "Well-factored code: shared _run_script, _to_literal, _arg_literal helpers eliminate per-tool boilerplate.",
+    "Go toolchain warmup mechanism prevents first-call timeouts on cold machines.",
+    "RFC 9728 compliant: /.well-known/oauth-protected-resource endpoint present with correct WWW-Authenticate challenge including resource_metadata.",
+    "Input size bounded by _check_arg_size; no shell used; literal escaping via json.dumps prevents code injection.",
+    "Cross-platform Windows support via _resolve_program with PATHEXT resolution.",
+    "MCP_READ_ONLY mode properly removes non-read-only tools from the server registry (not just hints)."
   ],
-  "verdict_beta": "Serveur MCP fonctionnel et bien structuré, avec une architecture subprocess Go propre et une implémentation OAuth 2.0/PKCE robuste. Le bug majeur lié à la duplication potentielle d'import fmt peut bloquer l'exécution sur des fichiers source Go réels. Une correction simple (détection de l'import existant) suffirait à le rendre production-ready. Le reste du code est de bonne qualité pour une version bêta générée automatiquement."
+  "ameliorations_prioritaires": [
+    "Consider adding explicit type validation (reject Python bool when int is expected) at the MCP layer to give clearer error messages instead of propagating a Go type error.",
+    "Tool descriptions could mention that these are Go functions executed in a subprocess, so callers understand the execution model and potential cold-start delays.",
+    "The two prompts only cover isprime and factorial; adding prompts for reversestring and sumlist would improve discoverability."
+  ],
+  "verdict_beta": "High-quality MCP server generated by mcp-forge. All 4 operations are correctly exposed, the security implementation is comprehensive and passes all dynamic tests, the code is well-structured with proper factoring. Only very minor improvements are possible (prompt coverage, bool-to-int edge case messaging). Ready for production use with appropriate Go runtime configuration.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "Missing readOnlyHint=True annotation on utils_isprime: this tool only reads/computes (checks primality, no side effects). Per rule 22, for codebase tools, readOnlyHint=False is deliberate and should not be reported. Actually rule 22 explicitly says 'readOnlyHint=False on any codebase or CLI tool is therefore deliberate: never report it'. Not a bug.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 8.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58166,
+  "chars_evaluated": 58166,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24581,
+    "output_tokens": 2231,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

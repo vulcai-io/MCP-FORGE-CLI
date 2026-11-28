@@ -1,44 +1,146 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.0,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans _run_script() et _to_literal(), évitant la répétition de code entre les outils.",
-    "Implémentation OAuth 2.0 complète avec PKCE S256, rate limiting, whitelist de redirect_uri et protection contre les open redirects.",
-    "Gestion robuste des fichiers temporaires avec bloc finally garantissant la suppression même en cas d'erreur.",
-    "Compatibilité Windows gérée explicitement avec shell=(os.name == 'nt') pour la résolution des extensions via PATHEXT.",
-    "Le mécanisme _request_token via ContextVar assure l'isolation par tâche async, sans partage entre utilisateurs.",
-    "Timeout explicite de 10 secondes sur subprocess.run() pour éviter les blocages indéfinis.",
-    "Commentaires en français détaillés expliquant les choix de conception non triviaux (driver JS, shell Windows, etc.)."
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "sum_list reçoit numbers: str mais appelle _to_literal(numbers) qui retourne une chaîne JSON entre guillemets (ex: '\"[1,2,3]\"'), passant une string JS au lieu d'un tableau au lieu d'un array JS à sumList(). L'argument devrait être passé directement sans _to_literal, ou le paramètre devrait être de type list.",
-      "ligne": 131,
-      "severite": "majeur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Injection de code JavaScript possible : si un paramètre string contient des caractères spéciaux mal échappés par json.dumps (ex: backtick, \\u2028/\\u2029), cela pourrait modifier le code généré. Bien que json.dumps gère la plupart des cas, la construction par concaténation directe dans call_expr reste risquée avec des entrées malveillantes.",
-      "ligne": 68,
-      "severite": "mineur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "CORS configuré avec allow_origins=['*'], ce qui autorise n'importe quelle origine. Acceptable en dev mais potentiellement problématique en production où MCP_SERVER_TOKEN est défini.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='json' uses json.dumps() for string values; _to_literal handles bool, int, float, str, list safely; _check_arg_size enforces MCP_MAX_ARG_CHARS limit"
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program(['node', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "The only argument to node is tmp_path (a tempfile path), not user-controlled. User values are written as literals inside the JS file, not passed as command-line arguments"
     }
   ],
-  "ameliorations_prioritaires": [
-    "Corriger sum_list : le paramètre numbers devrait être de type list (ou utiliser json.loads sur la chaîne reçue) puis passé via _to_literal pour générer un vrai littéral de tableau JS, pas une string JSON.",
-    "Ajouter une validation des entrées pour les outils (ex: vérifier que n >= 0 pour factorial, que n est dans une plage raisonnable pour éviter des calculs infinis en JS).",
-    "Envisager de restreindre CORS allow_origins en production en lisant une variable d'environnement OAUTH_ALLOWED_ORIGINS, cohérent avec la politique OAUTH_ALLOWED_REDIRECT_HOSTS déjà en place.",
-    "Documenter explicitement dans le README que le répertoire source/ doit contenir utils.js avec les fonctions isPrime, factorial, reverseString, sumList exportées ou définies globalement."
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single factored _run_script() helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal/_item_literal helpers organized cleanly, OAuth infrastructure separated in _build_http_app(), and no logic duplicated per tool. Code is coherent and follows the top-band pattern.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: isprime, factorial, reversestring, sumlist. 100% coverage, no exclusions needed.",
+    "auth": "Secrets come from environment variables only. Token read exclusively from Authorization: Bearer header. All MCP routes authenticated. RFC 9728 metadata endpoint present. Token audience and expiry checked. Login page escaped. Origin validated. No token passthrough (codebase server). All security checklist items are ok or non_applicable.",
+    "docs": "Each tool has a clear, faithful description with parameter and return documentation. Prompts reference existing tools. Annotations are present on every tool. The readOnlyHint=False on purely computational codebase tools is deliberate per design rules. Minor point: the docs could note that n is typed as str (string representation of an integer) which could surprise callers, but the source types are indeed untyped.",
+    "fidelity": "Parameter types match the source facts: n as str for isprime/factorial (source: untyped), s as str for reversestring, numbers as list for sumlist (source: untyped, used as a list). The _arg_literal/None form means values are passed through _to_literal which handles numbers, strings, lists correctly. All 4 tools call their respective JS functions faithfully.",
+    "robustness": "No shell is used; literals are safely escaped via json.dumps for JS; _check_arg_size limits input to MCP_MAX_ARG_CHARS (default 10000); subprocess timeout=10; temp file is always cleaned up in finally block; OSError on source file read is handled; node availability is checked. No injection path identified."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.0,
+    "robustness": 9.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Excellent factoring: a single _run_script() helper is shared by all 4 tools, eliminating duplication that the generator explicitly notes was problematic in earlier versions.",
+    "Complete and conformant OAuth 2.0 + PKCE implementation: audience check, RFC 9728 metadata endpoint, PKCE S256 mandatory, refresh token rotation, rate limiting, SSRF-protected CIMD fetching.",
+    "Comprehensive security: no shell invocation, JS literals safely escaped via json.dumps, input size bounded by MCP_MAX_ARG_CHARS, login page fully HTML-escaped, Origin header validated.",
+    "100% operation coverage: all 4 source operations are exposed as working, well-documented MCP tools.",
+    "MCP_READ_ONLY mode properly implemented with tool removal (not just annotation hints), and informative error message when no tools remain.",
+    "Per-request logging (OWASP MCP08) with tool name, outcome and duration — without logging arguments or secrets."
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité généré par mcp-forge, avec une infrastructure OAuth/PKCE solide et une architecture bien factorisée. Le principal bug fonctionnel est dans sum_list où le type du paramètre numbers (str au lieu de list) entraîne le passage d'une chaîne JSON entre guillemets à sumList() en JavaScript au lieu d'un vrai tableau, ce qui cassera l'outil à l'exécution. Correction prioritaire avant mise en production. Les autres outils (check_prime, calculate_factorial, reverse_string) sont correctement implémentés."
+  "ameliorations_prioritaires": [
+    "The n parameter for isprime and factorial is typed as str in the MCP tool signature, while callers might naturally pass integers. A short note in the docstring clarifying that n should be passed as a numeric string (e.g. '5') would prevent confusion.",
+    "Consider adding a _PROMPTS entry for reversestring to match the coverage of the other tools in the prompt library."
+  ],
+  "verdict_beta": "High-quality generated server. The code is clean, well-factored, and secure. All 4 operations are covered, the OAuth infrastructure is fully conformant, and no critical or major bugs were identified. Ready for production use with minor documentation improvements only.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False is set on all four codebase tools, which is correct per rule 22. However, isprime, factorial, reversestring, and sumlist are codebase functions that do not modify data and whose names start with read-like verbs (isPrime is a check, factorial is purely computational, reverseString is purely computational). Per rule 22, readOnlyHint=False on codebase tools is deliberate and should never be reported — this is not a bug. No actual bugs found.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "The readOnlyHint=False annotation on isprime, factorial, reversestring is technically correct for codebase servers per design rules, but clients cannot know these are purely computational — a brief note in docs explaining why readOnly is false for codebase tools would improve transparency.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.0,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 55463,
+  "chars_evaluated": 55463,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 23652,
+    "output_tokens": 1889,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

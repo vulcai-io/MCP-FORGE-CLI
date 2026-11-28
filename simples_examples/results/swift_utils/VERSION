@@ -1,5 +1,7 @@
-generated_at: 2026-10-05T13:17:28
-source: (local path redacted)
-mcp_forge_version: 0.1.0
+generated_at: 2026-11-28T01:11:02
+source: 
+mcp_forge_version: 0.4.7
+generated_by: api
+api_commit: e3df8b7
 tools_count: 4
-content_hash: 449e21ef2d362b02
+content_hash: f96eafb0464c5111

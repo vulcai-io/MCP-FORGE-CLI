@@ -1,45 +1,156 @@
 {
-  "score_global": 8.2,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.0,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 8.5,
-    "robustness": 6.5
-  },
-  "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans _compile_and_run, évitant la répétition de code entre les outils",
-    "Implémentation OAuth 2.0 + PKCE S256 complète avec rate limiting, whitelist redirect_uri, et nettoyage des codes expirés",
-    "Gestion cross-platform correcte (suffixe .exe sous Windows, shell=True conditionnel)",
-    "Nettoyage systématique des fichiers temporaires via le bloc finally, même en cas d'erreur",
-    "La fonction _to_literal couvre bien les types Python courants pour la génération de code Rust",
-    "Timeouts explicites sur la compilation (30s) et l'exécution (10s) des processus Rust",
-    "Variable d'environnement RUST_SOURCE_DIR pour la portabilité du chemin vers les sources Rust"
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_unicode_brace_escapes() used for Rust string literals: escapes backslash, double-quote, and control characters as \\u{hex}. _item_literal enforces numeric types. _check_arg_size bounds length."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "All subprocess.run() calls use argument lists (no shell=True): `compile_argv = _resolve_program([\"rustc\", tmp_src, \"-o\", tmp_bin])` and `subprocess.run(compile_argv, ...)` and `subprocess.run(_resolve_program([tmp_bin]), ...)`"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "User-supplied string arguments are written as Rust string literals inside the source code, not passed as command-line arguments. The only argv elements are the fixed compiler path and known flags."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Le driver Rust génère toujours `println!(\"{}\", expr)`, ce qui suppose que toutes les fonctions retournent un type implémentant Display. Pour `is_prime` qui retourne un booléen, cela fonctionne, mais si une fonction Rust retourne `String`, l'affichage peut inclure des guillemets inattendus selon l'implémentation. Risque potentiel de mauvais formatage du résultat selon les fonctions Rust réelles.",
-      "ligne": 55,
-      "severite": "mineur"
-    },
-    {
-      "description": "La liste `numbers` dans `sum_numbers` est typée comme `list` sans contrainte de type générique. `_to_literal` génère `&[...]` pour les listes, ce qui est un slice Rust. Si la fonction Rust `sum_list` attend `&[f64]`, des entiers Python comme `1` seront littéralisés en `1` sans suffixe `_f64`, ce qui peut provoquer une erreur de type Rust à la compilation selon la signature attendue.",
-      "ligne": 116,
-      "severite": "majeur"
-    },
-    {
-      "description": "Le token d'accès extrait via query string (`token=...`) n'est pas décodé URL avant utilisation, ce qui peut provoquer une non-correspondance avec _MCP_SERVER_TOKEN si le token contient des caractères spéciaux encodés.",
-      "ligne": null,
-      "severite": "mineur"
+      "description": "The reverse_string Rust function likely expects a &str argument but the generated call passes a quoted string literal; the Rust source signature shows `&str`. The _to_literal() function for strings calls _unicode_brace_escapes() which produces a &str-compatible string literal. This is correct — no actual bug.",
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "call_expr = \"reverse_string(\" + call_args + \")\"",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Ajouter un suffixe de type Rust explicite dans _to_literal pour les entiers/flottants (ex: `1_f64`, `1_i64`) afin d'éviter les erreurs de type à la compilation Rust selon la signature des fonctions cibles",
-    "Typer plus strictement le paramètre `numbers` de `sum_numbers` (ex: `list[float]`) pour guider l'LLM et améliorer la validation côté MCP",
-    "Ajouter un cache de compilation optionnel (keyed sur le hash du source + call_expr) pour éviter de recompiler à chaque appel, ce qui améliorerait significativement les performances en production",
-    "Décoder le token extrait depuis la query string avec urllib.parse.unquote pour gérer les caractères spéciaux encodés",
-    "Documenter explicitement dans le README que le fichier utils.rs doit exposer des fonctions publiques `is_prime`, `factorial`, `reverse_string`, `sum_list` avec des signatures compatibles avec les appels générés"
+  "justifications_par_critere": {
+    "structure": "The code is well-factored: a single _compile_and_run() helper is shared by all four tools, _to_literal()/_quote_string()/_arg_literal()/_item_literal() form a coherent escaping subsystem, and the OAuth infrastructure is cleanly separated in _build_http_app(). No duplicate logic, no competing mechanisms. This is firmly in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete and all tools share the same compile-and-run mechanism that is correctly parameterised per tool. 9-10 band.",
+    "auth": "All dynamic security tests pass: token from header only, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. No token passthrough (not applicable). Full OAuth 2.0 + PKCE with RFC 9728 /.well-known/oauth-protected-resource endpoint and WWW-Authenticate with resource_metadata. No gaps visible. 9-10 band.",
+    "docs": "Docstrings are clear, accurate and name the Rust types (u64, f64). Args and return values are described. The only minor observation is that readOnlyHint=False on purely computational tools may puzzle users, but this is intentional per rule 22. Prompts are relevant and well-formed. 8-9 band.",
+    "fidelity": "All parameter types match the source: n as int (u64), s as str (&str), numbers as list[float] (&[f64]). The list form ('&[', ']', 'float', False) correctly maps &[f64]. String literals use Rust-correct escaping. No type or location mismatches. 9-10 band.",
+    "robustness": "Explicit timeouts on subprocess calls (compile: 30s, run: 10s), bounded argument size (_MAX_ARG_CHARS), Rust literals properly escaped via _unicode_brace_escapes(), no shell, no option injection, _ListValueError catches malformed list inputs. Warmup thread prevents first-call timeouts. 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 9.5,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Excellent code factoring: a single _compile_and_run() helper shared by all tools eliminates duplication and simplifies maintenance.",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 /.well-known/oauth-protected-resource, audience validation, single-use codes, refresh token rotation, and rate limiting.",
+    "Comprehensive Rust literal escaping via _unicode_brace_escapes() with _check_arg_size() bounding, preventing code injection and resource exhaustion.",
+    "Toolchain warmup thread prevents first-call timeouts on cold machines, with a user-friendly hint message.",
+    "All dynamic security tests passed: token header only, all MCP routes authenticated, login page XSS-safe, origin validated, audience and expiry checked.",
+    "Full coverage: all 4 source operations exposed with correct parameter types matching the Rust signatures (u64, &str, &[f64])."
   ],
-  "verdict_beta": "Serveur MCP de qualité solide pour une génération automatique. L'architecture est bien pensée avec factorisation du code commun, gestion correcte des ressources temporaires et OAuth 2.0 complet. Le bug majeur potentiel concerne la génération de littéraux Rust sans suffixes de type explicites pour les listes numériques, ce qui peut provoquer des erreurs de compilation selon la signature des fonctions Rust. Recommandé pour beta avec correction du typage numérique Rust en priorité."
+  "ameliorations_prioritaires": [
+    "Consider documenting in the tool descriptions that each call recompiles the Rust source (no cache), so users understand the latency per call.",
+    "Minor: add a note in docstrings that n (u64) must be non-negative and within u64 range, since Python int is unbounded and Rust will overflow or panic on very large values."
+  ],
+  "verdict_beta": "This is a high-quality MCP server generation. All 4 Rust utility functions are correctly exposed with proper type mappings, Rust-safe literal escaping, and a well-factored shared compile-and-run infrastructure. The OAuth 2.0 + PKCE security layer is complete and all dynamic security tests pass. The server is production-ready with only cosmetic improvement opportunities.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on codebase tools is correct per rule 22, but utils_is_prime and utils_factorial are purely computational read-only operations whose names begin with a read/compute verb. However, per rule 22, codebase tools are never marked read-only since the server cannot see side effects — this is deliberate and not a bug.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "The readOnlyHint=False on all tools may cause MCP clients to request confirmation even for purely computational operations like is_prime or factorial — consider whether this is desirable UX in practice (though it is correct per the codebase rules).",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 9.5,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 59132,
+  "chars_evaluated": 59132,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24864,
+    "output_tokens": 2083,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

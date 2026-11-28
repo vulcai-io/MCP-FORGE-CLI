@@ -1,44 +1,152 @@
 {
-  "score_global": 8.7,
-  "scores_par_critere": {
-    "structure": 9.5,
-    "coverage": 9.0,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture très propre : la logique commune d'exécution TypeScript est factorisée dans _run_script et _to_literal, évitant toute répétition entre les outils.",
-    "Implémentation OAuth 2.0 + PKCE S256 complète et correcte, avec rate limiting, whitelist de redirect_uri, et nettoyage des codes expirés.",
-    "Gestion cross-platform correcte : shell=True activé uniquement sous Windows pour résoudre les scripts .bat/.cmd via PATHEXT.",
-    "Nettoyage systématique du fichier temporaire via finally/os.unlink, même en cas d'erreur subprocess.",
-    "Support du token via header Authorization Bearer ET via query string 'token=', couvrant les deux usages courants des clients MCP.",
-    "_to_literal gère correctement bool, int, float, str, list/tuple et None en littéraux TypeScript valides.",
-    "Variable d'environnement TS_SOURCE_DIR permet de redéfinir le répertoire source sans modifier le code."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='json' uses json.dumps() for strings; _to_literal handles all types; _check_arg_size limits length. TypeScript string literals properly escaped."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([...]), capture_output=True, text=True, timeout=30) — no shell=True argument anywhere"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tool arguments are written as TypeScript literals into the script body (not passed as command-line arguments). The only CLI args are fixed: ['npx', '--yes', '--package=tsx@4.23.15', '--package=esbuild@0.28.2', 'tsx', tmp_path]"
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "handle_sse lit _request_token.get() AVANT que _TokenMiddleware ait pu le setter pour cette requête. Le middleware appelle _request_token.set(token) lors du traitement ASGI, mais handle_sse est un endpoint Starlette appelé après le middleware — en pratique le token devrait être setté, cependant l'ordre d'exécution dépend de la chaîne ASGI et peut être fragile si le middleware n'est pas le premier à traiter la requête SSE.",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "La docstring de chaque outil indique 'Résultat de la fonction TypeScript.' pour le champ Returns, ce qui est peu informatif. Il serait préférable d'indiquer le type de retour attendu (ex: 'true' ou 'false' pour isPrime, un entier pour factorial, etc.).",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "numbers: list dans sum_list n'est pas typé (list sans paramètre générique). Un LLM pourrait passer des valeurs non numériques. Préférer list[float] ou list[int | float] pour guider le modèle.",
-      "ligne": null,
-      "severite": "mineur"
+      "description": "Missing MCP tool annotations `readOnlyHint` and `destructiveHint` are present, but no `openWorldHint` is set. This is a minor omission in annotation completeness. (Low impact, mineur at most.)",
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "annotations=ToolAnnotations(title='Check isprime', readOnlyHint=False, destructiveHint=False)",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Typer précisément numbers: list[float] dans sum_list pour guider le LLM et éviter des erreurs TypeScript à l'exécution.",
-    "Enrichir les docstrings des outils avec les valeurs de retour attendues (type et format) plutôt qu'un générique 'Résultat de la fonction TypeScript.'",
-    "Ajouter une validation des entrées pour compute_factorial (n >= 0) et check_is_prime (n > 0) afin de retourner un message d'erreur clair avant d'appeler le script TypeScript.",
-    "Considérer un mécanisme de cache ou de vérification de l'existence de utils.ts au démarrage du serveur pour détecter les erreurs de configuration tôt (source_path manquant)."
+  "justifications_par_critere": {
+    "structure": "The code is well-structured with a single shared _run_script() helper factoring out all subprocess logic, _to_literal/_quote_string/_arg_literal helpers for type-safe literal generation, and clean separation between MCP tools, OAuth infrastructure, and runtime utilities. No logic duplication per tool. Score: 9.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete. Score: 10.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with JWT audience/expiry validation, token from header only (confirmed dynamically), all MCP routes authenticated (confirmed dynamically), login page escaped (confirmed dynamically), Origin validation (confirmed dynamically), RFC 9728 metadata endpoint present, no token passthrough (N/A for codebase). No significant gaps found. Score: 10.",
+    "docs": "All four tools have clear, accurate docstrings describing purpose, parameter semantics, and return value. Prompts are well-described and reference valid tools. Minor: `openWorldHint` annotation not set, but `readOnlyHint` and `destructiveHint` are present. Score: 8.",
+    "fidelity": "Parameter types faithfully reflect the source: n as float (number), s as str (untyped in source → string), numbers as list[float] (number[]). The list form ('num' kind) correctly produces TypeScript numeric array literals. Source-declared types match declared Python types. Score: 9.",
+    "robustness": "Subprocess runs without shell, arguments are written as TypeScript literals using json.dumps (safe escaping), _check_arg_size bounds input, timeout=30 on all calls, warmup mechanism handles first-run latency, _ListValueError caught per tool. No injection paths identified. Score: 9."
+  },
+  "scores_par_critere": {
+    "structure": 9,
+    "coverage": 10,
+    "auth": 10,
+    "docs": 8,
+    "fidelity": 9,
+    "robustness": 9
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with JWT HS256, audience/expiry enforcement, single-use codes, refresh token rotation, and RFC 9728 metadata endpoint — fully conformant with MCP spec.",
+    "Shared _run_script() helper eliminates per-tool code duplication; _to_literal/_quote_string/_arg_literal provide type-safe, language-correct TypeScript literal generation with CWE-94 protection.",
+    "All 4 source operations exposed as working tools with accurate parameter types and clear docstrings.",
+    "Security hardened: no shell subprocess, argument injection impossible (literals written to source body, not CLI args), input size bounded by _check_arg_size, 30s timeout enforced.",
+    "Toolchain warm-up thread prevents first-call timeouts; MCP_READ_ONLY mode and per-call logging (OWASP MCP08) are implemented.",
+    "Dynamic tests confirm: token from header only, all MCP routes authenticated, login page XSS-escaped, Origin validation active, token audience and expiry checked."
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité pour une version bêta. L'architecture est solide, la factorisation du code exemplaire, et l'implémentation OAuth/PKCE complète et correcte. Les seuls points faibles sont mineurs : typage insuffisant de la liste dans sum_list, docstrings de retour peu informatives, et absence de validation des préconditions mathématiques (factorielle négative, etc.). Recommandé pour un déploiement bêta avec ces améliorations mineures."
+  "ameliorations_prioritaires": [
+    "Add openWorldHint to ToolAnnotations for completeness (minor, informational for MCP clients).",
+    "Consider documenting in tool descriptions that large inputs are bounded by MCP_MAX_ARG_CHARS (currently only enforced, not disclosed to callers).",
+    "The warmup background thread silently ignores npx errors beyond storing them in _warmup_state['error']; surfacing this more prominently at startup (e.g., logging to stderr) could help operators diagnose missing npx installations faster."
+  ],
+  "verdict_beta": "Excellent server. All 4 source operations are covered, the OAuth/PKCE infrastructure is fully conformant with the MCP spec, security tests pass on every critical point, and the code is clean and well-factored. Only minor documentation gaps (openWorldHint not set). Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False is set on all four codebase tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Per rule 22, codebase tools are never marked read-only since the server cannot see the side effects, so readOnlyHint=False is deliberate and correct. No bug here — this note is informational.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9,
+      "coverage": 10,
+      "auth": 10,
+      "docs": 8,
+      "fidelity": 9,
+      "robustness": 9
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58250,
+  "chars_evaluated": 58250,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24570,
+    "output_tokens": 1965,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

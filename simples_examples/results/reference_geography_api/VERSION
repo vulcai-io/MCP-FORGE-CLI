@@ -1,5 +1,7 @@
-generated_at: 2026-10-01T10:59:22
-source: (local path redacted)
-mcp_forge_version: 0.1.0
+generated_at: 2026-11-28T01:17:38
+source: https://countries.trevorblades.com/graphql
+mcp_forge_version: 0.4.7
+generated_by: api
+api_commit: e3df8b7
 tools_count: 6
-content_hash: a5b400e9bb8039da
+content_hash: c493e7c1e99b1706

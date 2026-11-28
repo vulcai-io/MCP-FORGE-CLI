@@ -1,46 +1,147 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture propre : la logique d'exécution Lua est centralisée dans `_run_script` et `_to_literal`, évitant toute duplication entre les outils.",
-    "OAuth 2.0 Authorization Code + PKCE (S256) complet, avec rate limiting, whitelist de redirect_uri et protection contre les open redirects.",
-    "Gestion sécurisée des fichiers temporaires : suppression garantie dans un bloc `finally`, même en cas d'erreur subprocess.",
-    "Le helper `_to_literal` couvre correctement les types Python → Lua (nil, bool, int/float, str, list/tuple) avec échappement des apostrophes.",
-    "Compatibilité Windows gérée explicitement (`shell=True` conditionnel) avec une explication claire en commentaire.",
-    "Le module Lua idiome (`return M`) est correctement supprimé avant injection du driver, permettant de supporter les deux styles de fichiers Lua.",
-    "Timeout subprocess fixé à 10 s : protège contre les boucles infinies dans le code Lua utilisateur.",
-    "`_request_token` utilise `ContextVar` pour l'isolation par requête asynchrone, pattern correct."
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "L'appel `M.is_prime(...)`, `M.factorial(...)`, etc. suppose que le module Lua expose ses fonctions via une table `M`. Si le fichier `utils.lua` définit ses fonctions en global (sans table de module), tous les appels échoueront avec une erreur Lua 'attempt to index a nil value (global M)'. Il n'y a aucun mécanisme de fallback ni documentation claire imposant ce contrat sur le fichier source.",
-      "ligne": null,
-      "severite": "majeur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "La regex de suppression du `return` final (`r'\\breturn\\b[^\\n]*\\s*\\Z'`) ne capture que les `return` sur une seule ligne. Un bloc `return M` suivi d'un commentaire ou d'une ligne vide supplémentaire après `.rstrip()` pourrait ne pas être supprimé, laissant un `return` invalide dans le driver et provoquant une erreur Lua.",
-      "ligne": 57,
-      "severite": "mineur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "La fonction `handle_sse` lit `_request_token.get()` avant d'avoir défini le token via `_TokenMiddleware`, mais `_TokenMiddleware` est appliqué en dehors de Starlette. Si le middleware n'est pas correctement chaîné (ex: appel direct à `starlette_app` sans `_TokenMiddleware`), le token sera toujours vide et la vérification d'authentification silencieusement bypassée.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='lua' escapes backslash, single quote, and control chars as \\ddd. Numbers use repr(). Lists use _to_literal recursively."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program(['lua', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tool arguments are written as Lua literals into the script body (not passed as command-line arguments). The only CLI args are ['lua', tmp_path] where tmp_path is a tempfile path."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Documenter explicitement le contrat du fichier `utils.lua` : les fonctions doivent être exposées via une table locale `M` (ex: `local M = {}; M.is_prime = function(...) ... end; return M`). Alternativement, supporter les deux styles (avec et sans table `M`) en testant dynamiquement si `M` est nil.",
-    "Améliorer la robustesse de la suppression du `return` final en utilisant une regex multi-ligne ou une approche de parsing plus fine, pour couvrir les cas de whitespace/commentaires en fin de fichier.",
-    "Ajouter une validation des entrées dans les outils MCP : par exemple, vérifier que `n` est positif pour `calculate_factorial`, ou que `numbers` contient uniquement des valeurs numériques pour `sum_list`, et retourner un message d'erreur clair avant d'appeler Lua.",
-    "Ajouter un type hint précis pour le paramètre `numbers` dans `sum_list` (ex: `list[int | float]`) pour aider le LLM à construire des appels corrects.",
-    "Envisager un cache ou un hash du fichier source Lua pour détecter les modifications et invalider un éventuel cache futur, sans re-lire le fichier à chaque appel."
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single shared _run_script helper, _to_literal/_quote_string/_arg_literal helpers for safe Lua literal generation, and a clean OAuth/HTTP app in _build_http_app(). No logic is duplicated per tool. Code is factored and readable.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (m_is_prime, m_factorial, m_reverse_string, m_sum_list). Coverage is complete with no unjustified exclusions.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience and expiry checked, token read only from Authorization header, origin validated, login page escaped, rate limiting on OAuth endpoints. All dynamic security tests passed.",
+    "docs": "Each tool has a clear docstring describing purpose, parameters and return value. The descriptions are accurate and useful. The only minor point is that readOnlyHint=False annotations are present on all tools (correct for codebase servers per rule 22). Missing annotations would be minor — annotations are present. Prompts reference existing tools.",
+    "fidelity": "The source parameters are untyped; the generator chose int for n (m_is_prime, m_factorial), str for s (m_reverse_string), and list for numbers (m_sum_list). These are reasonable type choices for untyped Lua source. All 4 tools correctly call the M.* functions. The form tuple [None] correctly passes through _arg_literal with no list formatting for scalar args.",
+    "robustness": "Literals are properly escaped for Lua via _quote_string with 'lua' style. No shell is used. No option injection possible. _check_arg_size bounds input at 10000 chars. Subprocess has a 10-second timeout. Temp files are cleaned up in a finally block. The _run_script function handles OSError and non-zero return codes gracefully."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.0,
+    "robustness": 9.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry validation, and all MCP security requirements met",
+    "Well-factored code with shared _run_script and _to_literal/_quote_string helpers — no logic duplicated per tool",
+    "Lua string literals are properly escaped (backslash, single quote, control characters as \\ddd) preventing code injection",
+    "No shell invocation — subprocess called with explicit argument list, preventing shell injection",
+    "Input bounded by _check_arg_size (10000 chars default, configurable via MCP_MAX_ARG_CHARS), subprocess timeout of 10s, temp file cleanup in finally block",
+    "All 4 operations from the source are exposed as working tools with 100% coverage",
+    "MCP_READ_ONLY mode and tool call logging (MCP_TOOL_LOG) provide good operational controls"
   ],
-  "verdict_beta": "Serveur MCP fonctionnel et bien structuré pour l'exécution de fonctions Lua via subprocess. La factorisation du code d'exécution est exemplaire, et l'infrastructure OAuth/PKCE est complète et sécurisée. Le principal risque opérationnel est la dépendance implicite au style de module Lua (`M.*`) qui rendra tous les outils défaillants si `utils.lua` n'est pas écrit selon ce contrat — un contrat qui n'est pas vérifié à l'exécution. Avec une validation des entrées légèrement renforcée et une documentation du contrat Lua, ce serveur serait prêt pour une utilisation en production."
+  "ameliorations_prioritaires": [
+    "The _run_script function's regex to strip the Lua module return statement (`re.sub(r'\\breturn\\b[^\\n]*\\s*\\Z', ...)`) may fail to strip multi-line return statements if the source uses them, potentially causing Lua syntax errors at runtime",
+    "Consider documenting MCP_READ_ONLY behavior and MCP_ALLOWED_ORIGINS in tool descriptions or server instructions for operator clarity"
+  ],
+  "verdict_beta": "High-quality MCP server for Lua utility functions. The code is well-structured, secure, and covers all 4 source operations. The OAuth/PKCE implementation is complete and conformant. All dynamic security tests passed. Only very minor improvement opportunities exist. Ready for production use with appropriate operator configuration (MCP_SERVER_TOKEN, LUA_SOURCE_DIR).",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on all four tools (m_is_prime, m_factorial, m_reverse_string, m_sum_list). For a codebase server, readOnlyHint=False is deliberate per rule 22 — this is NOT a bug. No actual bugs were found after thorough analysis.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to m_is_prime and m_reverse_string since these are purely computational read-only operations — however, per rule 22, for codebase servers this is deliberate and optional",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.0,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 55540,
+  "chars_evaluated": 55540,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 23726,
+    "output_tokens": 1817,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

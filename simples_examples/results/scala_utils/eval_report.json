@@ -1,46 +1,157 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans `_run_script` et `_to_literal`, évitant la répétition de code entre les outils.",
-    "Implémentation OAuth 2.0 + PKCE S256 complète et bien structurée, avec rate limiting, validation des redirect_uri, et nettoyage des codes expirés.",
-    "Gestion correcte des erreurs subprocess : capture du returncode, stderr/stdout, et nettoyage systématique du fichier temporaire dans un bloc `finally`.",
-    "Support multi-plateforme via `shell=(os.name == 'nt')` pour les scripts Windows (.bat/.cmd), bien documenté dans les commentaires.",
-    "Configuration externalisable via variables d'environnement (`SCALA_SOURCE_DIR`, `MCP_SERVER_TOKEN`, `MCP_SERVER_URL`, `OAUTH_ALLOWED_REDIRECT_HOSTS`).",
-    "Middleware `_TokenMiddleware` correctement implémenté pour extraire le Bearer token depuis l'en-tête Authorization ou le query string.",
-    "Fonctions `_to_literal` gérant correctement les types Python → Scala (bool, int, float, str, list/tuple).",
-    "Timeout de 20 secondes sur subprocess, raisonnable pour un processus Scala qui peut être lent au démarrage (JVM)."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='json' uses json.dumps() for strings; integers use repr(); lists use _item_literal with float/int kind checks. Scala string literals are JSON-safe (no interpolation with ${}). _check_arg_size enforces 10000-char limit."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"scala-cli\", \"run\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used throughout."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "tmp_path is a tempfile path, never user-controlled. User values are written into the Scala source as literals, not passed as command-line arguments to scala-cli."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "La fonction `handle_sse` récupère `_request_token.get()` AVANT que `_TokenMiddleware` ait potentiellement propagé le token au contexte courant. En réalité, comme `_TokenMiddleware.__call__` appelle `_request_token.set(token)` avant de déléguer à l'app Starlette, le token est bien disponible. Cependant, si le endpoint `/sse` est atteint via un autre chemin (ex: test unitaire direct), le token ne sera pas initialisé. C'est un risque mineur d'intégration.",
+      "description": "Missing prompt for utils_reversestring: only 3 prompts are defined (_PROMPTS has index 0, 1, 2 for check_prime_number, compute_combinatorial_value, aggregate_list_sum), but there is no prompt for the reverseString function. This is a minor omission in docs coverage.",
       "severite": "mineur",
-      "ligne": null
-    },
-    {
-      "description": "`_to_literal` retourne `\"null\"` pour `None`, ce qui est invalide en Scala (null existe mais n'est pas une valeur de type `List[_]` ou `Int`). Si un paramètre optionnel de type liste ou entier vaut `None`, le code Scala généré sera invalide et provoquera une erreur à l'exécution Scala (non bloquant au niveau Python, mais comportement incorrect).",
-      "severite": "mineur",
-      "ligne": null
-    },
-    {
-      "description": "La construction de `driver` concatène directement `call_expr` (qui contient des valeurs converties par `_to_literal`) dans une chaîne sans validation supplémentaire. Si un paramètre `str` contient des caractères spéciaux non correctement échappés (ex: `\\n`, `\"`), `json.dumps` gère cela correctement, mais un futur mainteneur pourrait contourner `_to_literal`. Risque très faible en pratique.",
-      "severite": "mineur",
-      "ligne": null
+      "critere": "docs",
+      "extrait_code": "_PROMPTS = [{'name': 'check_prime_number', ...}, {'name': 'compute_combinatorial_value', ...}, {'name': 'aggregate_list_sum', ...}]",
+      "origine": "generateur",
+      "verification": "not confirmed: no checkable code excerpt",
+      "cap_eligible": false
     }
   ],
-  "ameliorations_prioritaires": [
-    "Ajouter une validation des paramètres d'entrée dans les outils MCP (ex: vérifier que `n >= 0` pour `calculate_factorial`, ou que `numbers` contient bien des numériques) pour retourner des messages d'erreur clairs sans lancer Scala.",
-    "Envisager un cache de compilation Scala-CLI pour éviter le démarrage JVM à chaque appel (ex: via `scala-cli compile` en amont ou en utilisant un daemon), car chaque invocation relance la JVM et peut prendre plusieurs secondes.",
-    "Préciser le type de `numbers` dans `sum_list` avec `list[int | float]` plutôt que `list` générique pour améliorer la validation et la documentation LLM.",
-    "Documenter clairement dans le README que `SCALA_SOURCE_DIR` doit contenir un fichier `Utils.scala` avec les fonctions `isPrime`, `factorial`, `reverseString`, `sumList` dans un objet `Utils`, car l'absence de ce fichier provoque une erreur d'exécution opaque.",
-    "Ajouter un timeout de subprocess plus élevé (ex: 60s) ou configurable via variable d'environnement pour les machines lentes à démarrer la JVM."
+  "justifications_par_critere": {
+    "structure": "The server is well-structured: a single shared _run_script helper eliminates per-tool boilerplate, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent escaping stack, and the OAuth/auth infrastructure is factored into one _build_http_app function. No duplicate mechanisms or competing patterns are visible.",
+    "coverage": "All 4 source operations (isPrime, factorial, reverseString, sumList) are exposed as working tools, matching the 4 callable operations found by the generator. No exclusions are needed and none are unjustified.",
+    "auth": "Secrets come only from environment variables; the Bearer token is read exclusively from the Authorization header; every /mcp request is authenticated; token audience and expiry are checked (HS256, aud=MCP endpoint, RFC 8707); RFC 9728 metadata endpoint is present at /.well-known/oauth-protected-resource/mcp; login page is fully escaped; Origin is validated. All security checklist points pass.",
+    "docs": "Each tool has a clear docstring with Args and Returns sections. A prompt covers 3 of the 4 tools (reverseString has no prompt, minor gap). Destructive actions are not relevant for pure computational tools.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str for reverseString, numbers as list[float] for sumList (declared List[Double] in source). The list form ('List[Double](', ')', 'float', False) correctly generates Scala List[Double] literals. Integer parameters use repr() which is valid for Scala Int literals.",
+    "robustness": "No shell is used; tmp_path is not user-controlled so no option injection; string arguments are escaped with json.dumps (valid for Scala string literals, no interpolation risk); _check_arg_size bounds inputs to 10,000 chars; timeouts are set (20s tool, 120s warmup); _ListValueError is caught and returned as a user-friendly error. No injection paths identified."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.4,
+  "points_forts": [
+    "All 4 source operations correctly exposed with proper type mappings (Int, String, List[Double])",
+    "Shared _run_script helper eliminates per-tool boilerplate — clean, maintainable structure",
+    "Comprehensive OAuth 2.0 + PKCE implementation with RFC 8707 audience validation, RFC 9728 metadata endpoint, and Origin validation",
+    "Scala literal escaping uses json.dumps (safe for Scala strings — no interpolation syntax conflict), with bounded input via _check_arg_size",
+    "Toolchain warm-up thread prevents timeout on first call; subprocess runs without shell, no option injection possible",
+    "MCP_READ_ONLY mode and per-call logging (OWASP MCP08) implemented correctly",
+    "Login page fully escaped against XSS; all dynamic security tests pass"
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité généré par mcp-forge. L'architecture est solide : extraction des patterns communs (`_run_script`, `_to_literal`), OAuth 2.0 + PKCE complet, et gestion correcte des erreurs subprocess. Les outils couvrent bien les 4 fonctions Scala annoncées. Les bugs identifiés sont mineurs et n'affectent pas le fonctionnement normal. La principale fragilité est la dépendance implicite à la présence du fichier `Utils.scala` et au démarrage de la JVM à chaque appel, ce qui peut dégrader l'expérience utilisateur en termes de latence. Recommandé pour usage beta avec les améliorations de validation des entrées et de documentation du fichier source requis."
+  "ameliorations_prioritaires": [
+    "Add a prompt for utils_reversestring to match the coverage of the other three tools",
+    "Document in tool docstrings any known limitations (e.g. scala-cli required on PATH, first-call warmup latency) so LLM clients can surface them to users"
+  ],
+  "verdict_beta": "High-quality generated server. All 4 Scala utility functions are correctly exposed, the security infrastructure is complete and all dynamic tests pass, and the code is well-factored with no injection paths. The only minor gap is the missing prompt for reverseString. Ready for production use once scala-cli is installed on the target machine.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on all codebase tools is correct per rule 22, but the annotations title 'Check isprime', 'Compute factorial', 'Reverse string', 'Sum list' are present and consistent — no issue here. However, _item_literal for 'float' kind calls repr(float(value)) which produces Python float repr (e.g. '1.0'). This is valid Scala for Double literals, so no defect.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to purely computational tools (isPrime, factorial, reverseString, sumList) so MCP clients that respect hints can skip confirmation — though rule 22 notes this is deliberate for codebase servers",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.4,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58827,
+  "chars_evaluated": 58827,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24692,
+    "output_tokens": 2045,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

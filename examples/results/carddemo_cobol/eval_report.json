@@ -1,50 +1,156 @@
 {
-  "score_global": 7.2,
-  "scores_par_critere": {
-    "structure": 8.5,
-    "coverage": 6.0,
-    "auth": 9.0,
-    "docs": 7.5,
-    "fidelity": 7.0,
-    "robustness": 6.5
-  },
-  "points_forts": [
-    "OAuth 2.0 Authorization Code + PKCE complet avec rate limiting, whitelist redirect_uri, et CORS correctement configuré",
-    "Gestion transparente et honnête des unités COBOL monolithiques : retour d'erreur explicite plutôt que simulation d'exécution",
-    "Contournement documenté du bug GnuCOBOL/MSYS2 sur Windows (COB_CONFIG_DIR) avec logique de dérivation robuste",
-    "Littéraux COBOL construits de façon sûre (_cobol_string_literal avec troncature + échappement des guillemets, format FREE pour éviter la limite colonne 72)",
-    "Nettoyage systématique des fichiers temporaires dans le bloc finally",
-    "_request_token via ContextVar : isolation correcte par tâche async",
-    "Docstrings complets sur tous les outils MCP avec description des paramètres et valeurs de retour"
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_cobol_string_literal() truncates to max_len, replaces control chars with space, and doubles inner quotes: '\"' + text.replace('\"', '\"\"') + '\"'. _cobol_numeric_literal() uses int() conversion."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"cobc\", \"-x\", tmp_src, \"-o\", tmp_bin]), ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True, argument list used throughout. Bandit static analysis: ok."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Arguments are COBOL VALUE literals embedded in the driver source code (not passed as CLI arguments). The source is written to a temp file, compiled and run; no user value is ever passed as a CLI argument to cobc or the binary."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "handle_sse vérifie `_request_token.get()` AVANT que _TokenMiddleware ait pu le setter pour cette requête SSE. Le middleware Starlette est appliqué après le routage dans certains cas, ce qui peut entraîner une vérification sur le token de la tâche précédente (valeur par défaut '') plutôt que le token extrait de la requête courante.",
+      "description": "The tools call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, and call_ceedays accept no parameters despite the source facts showing them with required parameters (e.g. call_cee3abd has abcode and timing, call_ceedays has ws_date_to_test, ws_date_format, output_lillian, feedback_code, etc.). However, these tools are intentional stubs returning an error message explaining the monolithic COBOL architecture. This is by design (the tool facts confirm they are CALL stubs to non-standalone programs), so not a bug but a design choice.",
       "ligne": null,
-      "severite": "majeur"
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "def call_cee3abd() -> str:\n    \"\"\"Call the CEE3ABD external program to handle abend (abnormal termination) code processing. Use when you need to process or decode abend codes with associated timing information.\n\n    Returns:\n        An explicit error: this COBOL unit is not standalone (no dedicated\n        parameters or output), so it cannot be run on its own.\n    \"\"\"",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     },
     {
-      "description": "subprocess.run([tmp_bin], ...) avec shell=True sur Windows exécute une chaîne, mais tmp_bin est un chemin qui peut contenir des espaces (répertoire temp système). Sur Windows, `[tmp_bin]` avec shell=True est converti en chaîne sans guillemets autour du chemin, ce qui peut provoquer une erreur d'exécution si le chemin contient des espaces.",
+      "description": "Several stub tools (call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, call_ceedays) have no parameters in their signatures even though the source facts show they take required arguments. The docstrings do not mention these parameters at all, leaving the user without information about what the program would need. This reduces doc quality for a user trying to understand the COBOL interface.",
       "ligne": null,
-      "severite": "majeur"
-    },
-    {
-      "description": "Un seul outil COBOL réellement exécutable (call_csutldtc) sur 6 déclarés. Les 5 autres retournent systématiquement une erreur, ce qui représente une couverture fonctionnelle très limitée pour les besoins d'intégration COBOL annoncés.",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "Dans _cobc_env(), la variable compile_result est vérifiée avec returncode != 0 mais le code ne vérifie pas si tmp_bin existe réellement après compilation (cobc peut retourner 0 sans créer le binaire dans certains cas edge). Aucune vérification os.path.exists(tmp_bin) avant l'exécution.",
-      "ligne": null,
-      "severite": "mineur"
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "def call_cee3abd() -> str:\n    \"\"\"Call the CEE3ABD external program to handle abend (abnormal termination) code processing. Use when you need to process or decode abend codes with associated timing information.\n\n    Returns:\n        An explicit error: this COBOL unit is not standalone (no dedicated\n        parameters or output), so it cannot be run on its own.\n    \"\"\"",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Vérifier l'ordre d'exécution du middleware _TokenMiddleware par rapport au handler SSE : s'assurer que le token est bien extrait et setté dans le ContextVar avant que handle_sse ne le lise, notamment pour les connexions SSE longue durée",
-    "Protéger les chemins avec espaces sur Windows lors de l'appel subprocess avec shell=True : utiliser des guillemets autour de tmp_bin ou préférer shell=False avec une liste de commandes",
-    "Ajouter une vérification os.path.exists(tmp_bin) après compilation avant de lancer l'exécution, pour capturer les cas où cobc retourne 0 sans produire de binaire",
-    "Élargir la couverture : identifier et implémenter d'autres sous-programmes COBOL isolés (PROCEDURE DIVISION USING) plutôt que de se limiter à CSUTLDTC",
-    "Considérer un mécanisme de cache des binaires compilés pour les appels répétés aux mêmes sous-programmes COBOL (éviter recompilation à chaque appel)"
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with clear factored helpers (_cobc_available, _cobc_env, _run_cobol_driver, _cobol_string_literal, _cobol_numeric_literal, _resolve_program), a single OAuth mechanism, proper middleware, and no logic duplication across tools. The separation between stub tools and the real csutldtc tool is clean and consistent.",
+    "coverage": "18 source operations found; 6 tools defined. 2 stubs replaced by subprogram (csutldtc_csutldtc is the working one), 10 removed as semantically redundant (CEE3ABD appears 11 times in source facts — removing duplicates is clearly justified). The 5 remaining stubs (call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, call_ceedays) correctly explain why they cannot run. Only 1 tool (csutldtc_csutldtc) is fully operational, which is an inherent constraint of the COBOL source architecture, not a generator failure.",
+    "auth": "Full OAuth 2.0 + PKCE implementation: token read only from Authorization header (confirmed by dynamic test), every MCP route authenticated (confirmed), login page escaped (confirmed), origin validated (confirmed), audience and expiry checked (confirmed), RFC 9728 metadata endpoint present, no token passthrough (non-applicable for codebase server). No gaps found.",
+    "docs": "The working tool (csutldtc_csutldtc) has clear parameter descriptions with format examples and a meaningful description. The stub tools provide honest error messages explaining the architectural limitation. However, stub tool docstrings omit mention of the parameters the underlying programs would take, which reduces informativeness. No destructive actions to flag.",
+    "fidelity": "The only callable tool (csutldtc_csutldtc) correctly maps the COBOL subprogram parameters (LS-DATE, LS-DATE-FORMAT as PIC X(10), LS-RESULT as PIC X(80)) with proper string literal escaping. Stub tools faithfully reflect the non-runnable nature of their source operations. Types are untyped in source; the str mapping is appropriate.",
+    "robustness": "No shell is used (confirmed by bandit and code review). COBOL literals are properly escaped via _cobol_string_literal (control char sanitization, quote doubling, length clamping). Timeouts are set (compile: 30s, run: 10s). Temp files are cleaned in finally blocks. Input validation is present. No injection path identified. The server is robust."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 7.5,
+    "auth": 9.5,
+    "docs": 7.5,
+    "fidelity": 8.5,
+    "robustness": 9.0
+  },
+  "score_global": 8.5,
+  "points_forts": [
+    "Comprehensive OAuth 2.0 + PKCE implementation with all security tests passing: token header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked.",
+    "Excellent COBOL literal escaping in _cobol_string_literal: control character sanitization, quote doubling, and length clamping prevent injection into generated COBOL source.",
+    "No shell used anywhere: all subprocess calls use argument lists, confirmed by bandit static analysis with no findings.",
+    "Honest and informative stub tools that explain the architectural limitation (monolithic COBOL PROCEDURE DIVISION) rather than failing silently or pretending to work.",
+    "RFC 9728 compliant: /.well-known/oauth-protected-resource endpoint present with correct WWW-Authenticate challenge including resource_metadata.",
+    "Well-factored helper infrastructure (_run_cobol_driver, _resolve_program, _cobc_env) covering Windows/Linux portability, GnuCOBOL binary name quirks, and timeout handling."
   ],
-  "verdict_beta": "Serveur MCP fonctionnel et bien architecturé pour son domaine (intégration COBOL legacy). L'infrastructure OAuth/PKCE est complète et sécurisée. La gestion honnête des unités COBOL non-isolées est un vrai point fort. Deux bugs majeurs méritent correction avant mise en production : la synchronisation token/middleware SSE et la gestion des chemins avec espaces sur Windows. La couverture fonctionnelle réelle est faible (1 seul outil véritablement exécutable), ce qui est une limitation inhérente aux sources COBOL monolithiques mais devrait être documentée plus prominement. Recommandé pour beta avec les correctifs cités."
+  "ameliorations_prioritaires": [
+    "Stub tool docstrings could mention the parameters that the underlying external programs would require (e.g. call_cee3abd: abcode and timing; call_ceedays: ws_date_to_test, ws_date_format, output_lillian, feedback_code), giving users a clearer picture of what a rewritten standalone version would need.",
+    "Consider adding MCP tool annotations (readOnlyHint guidance) documentation to USAGE.md to clarify that all codebase tools are non-read-only by design, helping operators deploying with MCP_READ_ONLY=1 understand why no tools remain.",
+    "The _apply_read_only_mode function removes all tools when MCP_READ_ONLY=1 (since all tools are readOnlyHint=False for a codebase server); the startup notice is correct but could be surfaced more prominently in documentation."
+  ],
+  "verdict_beta": "Solid MCP server for a constrained COBOL codebase. The generator correctly identified that most external CALL targets are non-standalone monolithic routines and produced honest stub tools rather than broken ones. The one genuinely callable subprogram (CSUTLDTC) is implemented correctly with proper COBOL literal escaping and no injection path. The OAuth/security infrastructure is exemplary — all dynamic security tests pass. Minor documentation gaps in stub tools (omitting what parameters the underlying programs need) are the only meaningful improvement area. Ready for production use as-is, with the COBOL architectural limitation clearly communicated to users.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 8.5,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 7.5,
+      "auth": 9.5,
+      "docs": 7.5,
+      "fidelity": 8.5,
+      "robustness": 9.0
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 53370,
+  "chars_evaluated": 53370,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24524,
+    "output_tokens": 2645,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

@@ -1,46 +1,141 @@
 {
-  "score_global": 8.7,
-  "scores_par_critere": {
-    "structure": 9.5,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture très propre : la logique commune d'exécution Swift est extraite dans _run_script(), évitant toute répétition entre les outils.",
-    "OAuth 2.0 Authorization Code + PKCE complet avec rate limiting, validation de redirect_uri (whitelist), nettoyage des codes expirés et protection contre les open redirects.",
-    "Gestion correcte des temporaires : le fichier .swift est toujours supprimé dans un bloc finally, même en cas d'erreur.",
-    "La détection de l'interpréteur Swift via shutil.which() avant toute exécution évite des erreurs cryptiques pour l'utilisateur.",
-    "Compatibilité Windows gérée explicitement (shell=True conditionnel) avec une explication claire en commentaire.",
-    "_to_literal() couvre correctement les types Python courants (bool, int, float, str, list) pour une sérialisation en littéraux Swift valides.",
-    "Timeout de 20 secondes sur subprocess.run() pour éviter les blocages indéfinis.",
-    "ContextVar par tâche pour le token Bearer, sans partage entre requêtes concurrentes."
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "_to_literal() retourne 'null' pour None, ce qui est invalide en Swift. Swift utilise 'nil'. Si un paramètre optionnel None est passé à une fonction Swift, le code généré plantera à la compilation Swift.",
-      "ligne": 97,
-      "severite": "majeur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "_to_literal() utilise repr() pour int et float, ce qui peut produire des valeurs invalides en Swift pour certains cas : repr(float('inf')) -> 'inf', repr(float('nan')) -> 'nan', non reconnus par le compilateur Swift.",
-      "ligne": 101,
-      "severite": "mineur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "handle_sse lit _request_token.get() avant que la connexion SSE ne soit établie, mais le token est bien injecté par _TokenMiddleware avant l'appel — comportement correct. Aucun bug réel ici.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_unicode_brace_escapes() for Swift strings: escapes backslash, double-quote, and control chars as \\u{X}; _quote_string(value, \"swift\") called from _to_literal for str values"
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"swift\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tool arguments are written as Swift literals into source code inside a temp file, then passed as the script path to swift. The user-controlled value cannot be read as a swift CLI option."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Remplacer 'null' par 'nil' dans _to_literal() pour les valeurs None, afin de produire du Swift syntaxiquement valide.",
-    "Gérer les cas inf/nan dans _to_literal() pour les floats (ex: utiliser 'Float.infinity', '.nan') ou lever une ValueError explicite.",
-    "Ajouter une validation des entrées pour check_prime et calculate_factorial (n >= 0 / n > 1) au niveau Python, avant l'exécution Swift, pour renvoyer des messages d'erreur clairs sans lancer un processus.",
-    "Documenter dans le README que SWIFT_SOURCE_DIR doit contenir un fichier Utils.swift avec les fonctions isPrime, factorial, reverseString, sumList pour que le serveur soit fonctionnel.",
-    "Envisager de limiter la taille de l'argument 's' dans reverse_string pour éviter des injections de code Swift via des chaînes contenant des guillemets ou des séquences d'échappement non anticipées (bien que json.dumps gère les cas standards)."
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single shared _run_script() helper factored out for all tools, clean separation of auth/OAuth infrastructure, escaping utilities, and tool definitions. No competing mechanisms or logic duplication. Imports are clean with no redundancies.",
+    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are exposed as working tools. No operation is missing or excluded without justification.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token from header only, origin validation, escaped login page, rate limiting — all confirmed by dynamic tests. No passthrough for this codebase server.",
+    "docs": "Each tool has a clear docstring describing its purpose, arguments with types and constraints, and return value. Prompts are well-described. No destructive actions to flag. Minor: annotations readOnlyHint=False for all codebase tools is deliberate per rule 22.",
+    "fidelity": "All 4 tools faithfully match their source signatures: n: int for isPrime and factorial (declared Int), s: str for reverseString (declared String, untyped in source), numbers: list[float] for sumList (declared [Double]). The list literal form ('float') correctly generates Swift [Double] literals.",
+    "robustness": "No shell, no injection path, literals properly escaped for Swift via _unicode_brace_escapes(), input size bounded by _MAX_ARG_CHARS, timeouts explicit (20s tool, 120s warmup), warmup thread prevents cold-start failures. Static analysis (bandit) clean."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.4,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 /.well-known/oauth-protected-resource metadata, audience validation (RFC 8707), and all MCP routes authenticated — confirmed by dynamic tests.",
+    "All 4 source operations correctly exposed with faithful parameter types and proper Swift literal escaping (_unicode_brace_escapes) preventing code injection.",
+    "Single _run_script() helper cleanly factored out, eliminating per-tool duplication — well-structured codebase server pattern.",
+    "Toolchain warmup mechanism with background thread prevents cold-start timeouts on first use.",
+    "MCP_READ_ONLY mode, per-call tool logging, and bounded argument size (MCP_MAX_ARG_CHARS) show production-grade operational care.",
+    "No shell usage; subprocess called with argument list; no option injection path possible since user values are injected as Swift literals into a temp file, not as CLI arguments."
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité généré par mcp-forge. L'architecture est solide : factorisation de _run_script(), OAuth PKCE complet, gestion des temporaires et compatibilité cross-platform sont des points remarquables. Le seul bug fonctionnel notable est la valeur 'null' au lieu de 'nil' pour None dans _to_literal(), qui provoquerait une erreur de compilation Swift si un paramètre optionnel est omis. Les quatre outils (check_prime, calculate_factorial, reverse_string, sum_list) sont correctement structurés et documentés. Recommandé pour une utilisation beta avec le correctif 'null'→'nil' comme priorité absolue."
+  "ameliorations_prioritaires": [
+    "The _env_with_program_dir helper is defined but not used in _run_script (only _resolve_program is used); removing the unused helper would improve clarity.",
+    "docs: tool return descriptions ('Result of the Swift function') are generic — specifying the actual return type (Bool, Int, String, Double) would improve LLM usability."
+  ],
+  "verdict_beta": "High-quality generated MCP server for Swift utility functions. All 4 operations are correctly exposed, security posture is excellent (confirmed by dynamic tests), and the code is well-structured with no critical bugs. Ready for production use with Swift installed on the target machine.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to utils_isprime, utils_reversestring, and utils_sumlist since these are purely computational with no side effects — though rule 22 notes this is deliberate for codebase servers.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.4,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58392,
+  "chars_evaluated": 58392,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24582,
+    "output_tokens": 1621,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

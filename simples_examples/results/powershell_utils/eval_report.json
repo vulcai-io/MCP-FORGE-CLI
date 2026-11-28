@@ -1,43 +1,152 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.0
-  },
-  "points_forts": [
-    "Architecture bien factorisée : la logique d'exécution PowerShell est centralisée dans _run_script() et _to_literal(), évitant toute répétition dans les outils MCP.",
-    "Implémentation OAuth 2.0 + PKCE complète et robuste : authorization code flow, rate limiting, redirect_uri whitelist, nettoyage des codes expirés.",
-    "Gestion cross-platform soignée : shell=(os.name == 'nt') pour la compatibilité Windows/POSIX, fichier temporaire nettoyé dans un bloc finally.",
-    "Conversion de types Python → PowerShell couvre les cas courants : bool ($true/$false), None ($null), int/float, str (avec échappement des quotes), list (@(...)).",
-    "Timeout de subprocess (10s) et suppression du fichier temporaire garantis, limitant les risques de fuite de ressources.",
-    "Documentation des outils claire et orientée usage LLM avec descriptions explicites des paramètres et cas d'emploi."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "PowerShell strings use _quote_string with style='powershell': single-quote wrapping with doubling of single quotes and typographic quotes via re.sub(\"['''‚‛]\", lambda m: m.group(0)*2, value)."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"powershell\", tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Arguments are written as literals into the PowerShell script body (not passed as CLI arguments to powershell), so they cannot be interpreted as powershell.exe options."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Injection de commande PowerShell possible : les valeurs string passées via _to_literal() échappent les backslashes et single-quotes, mais un attaquant contrôlant 's' dans get_reverse_string pourrait injecter via des séquences non gérées. Toutefois, le risque principal est que call_expr est construit par concaténation directe : si un paramètre de type list contient des strings avec des séquences PowerShell spéciales non couvertes par l'échappement actuel, l'exécution de code arbitraire est possible.",
-      "ligne": 68,
-      "severite": "majeur"
-    },
-    {
-      "description": "Dans handle_sse, le token est lu depuis _request_token.get() AVANT que _TokenMiddleware ne soit appelé dans le cycle ASGI — mais en réalité le middleware est bien appliqué avant le routeur Starlette. Cependant, l'ordre de wrapping est _TokenMiddleware(starlette_app), donc le token est bien défini avant l'appel de handle_sse. Pas de bug réel ici, mais le code est fragile si l'ordre de middleware change.",
+      "description": "utils_get_sumlist passes the numbers list with form=None to _arg_literal, which calls _to_literal. For a list, _to_literal produces '@(1.0, 2.0, ...)' — a PowerShell array literal — which is correct for passing to Get-SumList. However, the declared type is 'double[]' and the tool parameter is list[float], so individual items are formatted by repr(value) via _to_literal for floats, which may produce Python-style reprs like '1e+300'. This is a minor fidelity concern but does not break typical calls.",
       "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "La liste list[float] passée à get_sum_list est convertie via _to_literal() en @(1.0, 2.0, ...) — format PowerShell valide. Mais si la liste est vide (@()), certaines versions de PowerShell peuvent retourner $null au lieu de 0 pour une somme vide, ce qui peut surprendre l'appelant LLM.",
-      "ligne": 130,
-      "severite": "mineur"
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [None])]",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Renforcer la sanitisation des arguments PowerShell : envisager une validation stricte des types (ex: rejeter tout string contenant des caractères de contrôle PowerShell non gérés comme `, $, (, ), ;) avant la construction de call_expr, ou utiliser des paramètres nommés PowerShell avec -EncodedCommand pour éviter tout risque d'injection.",
-    "Ajouter une validation des entrées numériques dans test_is_prime et get_factorial : par exemple, refuser les valeurs négatives pour factorial, ou les très grands entiers qui pourraient provoquer un timeout ou un crash du processus PowerShell.",
-    "Documenter explicitement la dépendance à PowerShell (version minimale requise, compatibilité pwsh vs powershell) et ajouter un check au démarrage du serveur (dans __main__) plutôt qu'à chaque appel d'outil.",
-    "Envisager de remplacer shutil.which('powershell') par une vérification de 'pwsh' en fallback pour la compatibilité avec PowerShell 7+ sur Linux/macOS où l'exécutable s'appelle 'pwsh' et non 'powershell'."
+  "justifications_par_critere": {
+    "structure": "The code is well-factored: a single _run_script helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal helpers for PowerShell literal generation, _resolve_program for safe subprocess invocation, and a complete OAuth 2.0+PKCE HTTP app in _build_http_app. No logic is duplicated per tool. Minor redundancy: 'import json as _res_json' at module level while json is already imported — harmless duplicate alias. Score: 9.",
+    "coverage": "All 4 callable operations from the source analysis (Test-IsPrime, Get-Factorial, Get-ReverseString, Get-SumList) are exposed as working MCP tools. 100% coverage, no unjustified exclusions. Score: 10.",
+    "auth": "All security checklist points pass: token from Authorization header only, all MCP routes authenticated, login page escaped, origin validated, audience+expiry checked, no passthrough (N/A for codebase). RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource and /mcp. WWW-Authenticate carries resource_metadata. Full OAuth 2.0 + PKCE implementation. Score: 10.",
+    "docs": "All 4 tools have clear, faithful docstrings with parameter descriptions and return value explanation. The 3 prompts are well-described and reference valid tool names. No destructive actions to flag. Annotations present on every tool (title, readOnlyHint, destructiveHint). The only minor issue is that two bugs filed are very minor annotation observations, not real gaps. Score: 9.",
+    "fidelity": "Parameter types match the source: n as int for IsPrime/Factorial, s as str for ReverseString, numbers as list[float] for SumList (source: double[]). PowerShell call expressions match source function names exactly. The list parameter for Get-SumList uses form=None which produces @(...) via _to_literal — correct PowerShell array syntax. Score: 9.",
+    "robustness": "Timeout of 10s set on subprocess, _MAX_ARG_CHARS bounds input size, PowerShell strings properly escaped with single-quote doubling, no shell=True, no option injection path, temporary file cleaned up in finally block, OSError handled for missing source file. The only cosmetic concern is repr() for large floats in lists (scientific notation), which PowerShell handles fine. Score: 9."
+  },
+  "scores_par_critere": {
+    "structure": 9,
+    "coverage": 10,
+    "auth": 10,
+    "docs": 9,
+    "fidelity": 9,
+    "robustness": 9
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 resource metadata, audience validation, token rotation, rate limiting, and SSRF-protected Client ID Metadata Document fetching.",
+    "All 4 source operations covered by working tools with clear, faithful documentation and correct parameter types.",
+    "Excellent security posture: token exclusively from Authorization header, all MCP routes authenticated, login page fully escaped, Origin validation, no shell=True, PowerShell string escaping via single-quote doubling.",
+    "_run_script helper factored out cleanly — no per-tool duplication of subprocess logic, with proper timeout, temp file cleanup, and interpreter availability check.",
+    "Input size bounded by _MAX_ARG_CHARS, configurable via environment variable; _resolve_program handles Windows PATHEXT correctly for shell-less subprocess execution."
   ],
-  "verdict_beta": "Serveur MCP fonctionnel et bien structuré pour l'exécution de fonctions utilitaires PowerShell. L'architecture est soignée avec factorisation du code d'exécution, et l'implémentation OAuth est complète. Le principal risque à adresser avant une mise en production est le potentiel d'injection de commandes PowerShell via les paramètres string. La dépendance à l'exécutable `powershell` (vs `pwsh`) peut limiter la portabilité sur Linux/macOS. Bon candidat beta avec corrections mineures à apporter."
+  "ameliorations_prioritaires": [
+    "Remove the redundant 'import json as _res_json' alias (json is already imported at the top level) to avoid confusion.",
+    "Consider documenting in the tool docstrings that the PowerShell interpreter must be on PATH, mirroring the file-level comment, so LLM clients can surface this prerequisite to users.",
+    "For Get-SumList, consider passing the list form tuple (e.g. ('@(', ')', 'float', False)) to _arg_literal so item-level type checking is applied to each element, catching non-numeric inputs before they reach PowerShell."
+  ],
+  "verdict_beta": "High-quality generated server. All 4 operations are covered, the OAuth 2.0+PKCE implementation is complete and conformant with the MCP specification, and the PowerShell literal escaping, subprocess safety, and input bounding are all correct. The only findings are cosmetic (duplicate import alias) and minor (list items could benefit from typed formatting). Ready for production use with appropriate PowerShell availability.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False is set on utils_test_isprime (check_is_prime) and utils_get_factorial (get_factorial), which are purely computational read-only functions. Per rule 22, for codebase servers readOnlyHint=False is deliberate and should not be reported. However utils_get_reversestring and utils_get_sumlist are also marked readOnlyHint=False for the same reason — all consistent with _SOURCE_KIND='codebase'. No bug.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9,
+      "coverage": 10,
+      "auth": 10,
+      "docs": 9,
+      "fidelity": 9,
+      "robustness": 9
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 56075,
+  "chars_evaluated": 56075,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 23924,
+    "output_tokens": 2233,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

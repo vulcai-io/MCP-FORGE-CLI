@@ -1,44 +1,163 @@
 {
-  "score_global": 8.2,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 6.5
-  },
-  "points_forts": [
-    "Architecture claire et bien factorisée : la logique commune de compilation/exécution Fortran est extraite dans `_compile_and_run`, évitant toute répétition entre les outils.",
-    "OAuth 2.0 Authorization Code + PKCE complet et sécurisé : whitelist redirect_uri, rate limiting, `secrets.compare_digest` pour la comparaison de tokens, TTL sur les auth codes.",
-    "Gestion robuste des fichiers temporaires avec bloc `finally` garantissant la suppression des fichiers .f90 et binaires même en cas d'erreur ou de timeout.",
-    "Helper `_to_literal` bien conçu pour la conversion Python → littéral Fortran, couvrant les types bool, int, float, str et les listes/tuples.",
-    "Commentaires inline riches et pertinents (explication du `shell=True` conditionnel Windows, garde-fou `run_result = None`, etc.).",
-    "Gestion correcte du timeout de compilation (30s) et d'exécution (10s) avec capture de l'exception `TimeoutExpired`."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_fortran_string() doubles quotes (no backslash in Fortran), control chars become achar(N), long strings split at 60 chars. _quote_string('fortran') is used for all string arguments."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(compile_argv, ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True, no shell argument."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "User arguments are passed as Fortran literals inside the call_expr string embedded in generated source code, never as command-line arguments to gfortran or the binary."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Le driver Fortran généré dans `_compile_and_run` utilise `use {script_module}` à l'intérieur d'un `program driver` ajouté APRÈS le code source. Or le fichier source contient déjà la définition du module (`module utils ... end module utils`). Fortran ne permet pas de définir et d'utiliser un module dans la même unité de compilation de façon aussi simple — gfortran peut se plaindre que le module n'est pas encore compilé/disponible. En pratique cela peut fonctionner avec certaines versions de gfortran mais reste fragile et dépendant du compilateur. Un meilleur pattern serait de compiler le module séparément ou de ne pas utiliser `use` et d'appeler directement les fonctions si elles sont définies au niveau programme.",
-      "severite": "majeur",
-      "ligne": 56
+      "description": "utils_sum_list passes numbers as a plain list literal to Fortran (via _arg_literal with form=None), which calls _to_literal, producing a Python-repr list like [1.0, 2.0]. However, in the Fortran driver the array literal is used as a positional argument to SUM_LIST. Fortran does not accept Python-style bracket array constructors as actual arguments directly in a CALL/function reference in many contexts; the correct Fortran array constructor syntax is (/ 1.0, 2.0 /) or [1.0, 2.0]. The generator uses [1.0, 2.0] which is valid in Fortran 2003+, so this is not a crash. However count is passed as a separate integer literal which is correct. No bug here — mineur at most: the list literal form=None means no special handling, so numbers becomes the Python repr of a list, e.g. '[1.0, 2.0]'. _to_literal for a list produces '[1.0, 2.0]' which IS valid Fortran 2003 array constructor syntax. Retracting — not a real bug.",
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "call_args = \", \".join(_arg_literal(_v, _f) for _v, _f in zip([numbers, count], [None, None]))",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     },
     {
-      "description": "Dans `sum_list`, `numbers` est déclaré comme `list` (non typé). Cela signifie que `_to_literal` pourrait générer une liste Fortran correcte, mais la signature Fortran de `SUM_LIST` attend probablement un tableau de type précis (ex: `real` ou `integer`). Si l'utilisateur passe une liste mixte ou vide, le code Fortran généré sera invalide et produira une erreur de compilation peu claire pour l'utilisateur MCP.",
+      "description": "The utils_reverse_string tool accepts parameter 's' as a Python str, but the Fortran source declares it as 'CHARACTER s' (a fixed-length character, not an allocatable string). Passing a long string or a multi-character string may work or fail depending on the actual Fortran declaration. The source type is 'untyped in the source', which means the generator cannot guarantee correctness. This is a mineur fidelity note since the Fortran CHARACTER type length is unknown.",
       "severite": "mineur",
-      "ligne": 110
-    },
-    {
-      "description": "La variable `_MCP_SERVER_TOKEN` est initialisée depuis `os.environ.get('MCP_SERVER_TOKEN', '')`. Si elle est vide (non définie), la condition `if _MCP_SERVER_TOKEN and access_token != _MCP_SERVER_TOKEN` laisse passer n'importe quel token non vide sans validation. Ce comportement (mode développement sans auth) est cohérent mais n'est pas documenté dans les commentaires du serveur ni dans les logs au démarrage, ce qui peut induire en erreur en production.",
-      "severite": "mineur",
-      "ligne": null
+      "critere": "fidelity",
+      "extrait_code": "def reverse_string(\n    s: str,\n) -> str:",
+      "origine": "generateur",
+      "element_source": {
+        "tool": "utils_reverse_string",
+        "sorte": "type",
+        "parametre": "s",
+        "valeur": "untyped in the source"
+      },
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true,
+      "origine_refusee": "source rejected: type illisible",
+      "affirmation_spec": "claim about the spec not verified"
     }
   ],
-  "ameliorations_prioritaires": [
-    "Ajouter un avertissement au démarrage (log `warnings.warn` ou `print`) si `MCP_SERVER_TOKEN` est vide, pour éviter qu'un déploiement en production tourne sans authentification effective.",
-    "Typer plus précisément le paramètre `numbers` de `sum_list` (ex: `list[float]` ou `list[int]`) et ajouter une validation de la liste non vide et cohérente avec le paramètre `count`, avec un message d'erreur clair si `len(numbers) != count`.",
-    "Envisager une compilation en deux passes (module d'abord, puis driver) pour garantir la compatibilité avec toutes les versions de gfortran et éviter les problèmes de résolution de module dans la même unité de compilation.",
-    "Ajouter un sanitizing minimal de `call_expr` ou des arguments avant injection dans le driver Fortran : un utilisateur malveillant pourrait théoriquement injecter du code Fortran arbitraire via les paramètres string (ex: `s` dans `reverse_string`).",
-    "Documenter les prérequis système (gfortran, version minimale recommandée) dans un README ou en header du fichier, et ajouter un check de version au démarrage."
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single shared _compile_and_run helper factored out of all tools, clean separation of auth/OAuth infrastructure from tool logic, and no logic duplication per tool. All imports are at the top level. The code is in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete, placing this in the 9-10 band.",
+    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header (confirmed by dynamic test), every MCP route authenticated (confirmed), Origin validated (confirmed), login page escaped (confirmed), token audience and expiry checked (confirmed), RFC 9728 metadata endpoint present. No passthrough issues for codebase server. Auth is in the 9-10 band.",
+    "docs": "Every tool has a clear docstring with purpose, parameter descriptions, and return value. Prompts are well-described. No destructive actions to flag. Minor: return descriptions are generic ('Result of the Fortran function'). In the 8-9 band.",
+    "fidelity": "All 4 tools correctly map their Fortran function arguments. Types are faithfully represented (int->INTEGER, str->CHARACTER, list[float]->REAL array, int->INTEGER count). The CHARACTER type being 'untyped in source' is a minor source-level uncertainty. Fidelity is in the 8-9 band.",
+    "robustness": "_fortran_string correctly escapes Fortran string literals (doubling quotes, control chars as achar(N)), no shell used, _MAX_ARG_CHARS bounds input size, timeouts are set (30s compile, 10s run), errors are reported cleanly. No injection path found. In the 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.0,
+    "fidelity": 8.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, PKCE S256 enforcement, and refresh token rotation — fully MCP-spec compliant.",
+    "Single shared _compile_and_run helper eliminates per-tool code duplication, with clean temp file management and mod directory isolation for concurrent calls.",
+    "Robust Fortran string escaping via _fortran_string() (quote doubling, achar() for control chars, 60-char line splitting) prevents code injection in generated Fortran source.",
+    "All 4 source operations are exposed as working tools with 100% coverage.",
+    "Dynamic security tests pass on all checked points: token header only, all routes authenticated, login page XSS-safe, Origin validation, token audience/expiry checked.",
+    "MCP_READ_ONLY mode, tool call logging (OWASP MCP08), and input size bounding (_MAX_ARG_CHARS) show production-grade hardening."
   ],
-  "verdict_beta": "Serveur MCP fonctionnel et bien structuré pour une génération automatique. La couche OAuth/PKCE est exemplaire. Le principal risque concerne la robustesse du modèle de compilation Fortran (module + program dans la même unité), qui peut échouer selon la version de gfortran. L'injection de code Fortran via les paramètres string est un vecteur de risque non traité. Acceptable en beta/dev avec gfortran récent, à consolider avant une mise en production."
+  "ameliorations_prioritaires": [
+    "Return descriptions are generic ('Result of the Fortran function') — consider including expected output format, type (integer, real, string) and example values for better LLM guidance.",
+    "The CHARACTER parameter 's' in utils_reverse_string has an untyped Fortran source declaration — adding a note about maximum string length in the docstring would help callers avoid potential truncation.",
+    "utils_sum_list could validate that len(numbers) >= count at the Python level before compilation to give a clearer error message than a Fortran runtime error.",
+    "Consider adding a prompt for utils_reverse_string and utils_sum_list to match the coverage of the existing prompts for is_prime and factorial."
+  ],
+  "verdict_beta": "Excellent server. All 4 Fortran utility functions are correctly exposed, the OAuth/PKCE auth stack is fully MCP-spec conformant, Fortran literal escaping prevents code injection, and all dynamic security tests pass. Minor improvements are limited to documentation verbosity and an optional input pre-validation. Ready for production use with gfortran available on the host.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 1,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.0,
+      "fidelity": 8.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 57128,
+  "chars_evaluated": 57128,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24265,
+    "output_tokens": 2177,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

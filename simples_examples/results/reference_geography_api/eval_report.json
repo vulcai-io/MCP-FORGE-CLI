@@ -1,44 +1,136 @@
 {
-  "score_global": 8.7,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 9.5,
-    "auth": 9.5,
-    "docs": 7.5,
-    "fidelity": 9.0,
-    "robustness": 8.0
-  },
-  "points_forts": [
-    "Couverture complète de l'API GraphQL : les 6 opérations (continent, continents, countries, country, language, languages) sont toutes implémentées.",
-    "Gestion correcte des erreurs GraphQL avec détection du champ 'errors' dans la réponse, en plus des erreurs HTTP.",
-    "Implémentation OAuth 2.0 Authorization Code + PKCE (S256) complète et robuste avec rate limiting, whitelist de redirect_uri, et nettoyage des codes expirés.",
-    "Les requêtes GraphQL sont bien construites avec des variables typées (ID!, ContinentFilterInput, etc.) conformément au schéma GraphQL.",
-    "Utilisation correcte de httpx.Client avec timeout explicite de 30s et gestion des exceptions réseau.",
-    "Middleware _TokenMiddleware correctement implémenté pour extraire le Bearer token depuis l'en-tête Authorization ou le query string.",
-    "Les paramètres optionnels de type filtre (filter: dict | None = None) permettent une utilisation flexible des outils MCP."
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "Le ContextVar '_request_token' est défini au niveau module et utilisé dans 'handle_sse', mais il n'est jamais renseigné dans le contexte des outils MCP eux-mêmes (continent, countries, etc.). Ces outils n'effectuent aucune authentification avant d'appeler l'API externe — ce qui est acceptable ici car l'API countries.trevorblades.com est publique et ne nécessite pas d'authentification. Il n'y a donc pas de bug fonctionnel.",
-      "severite": "mineur",
-      "ligne": null
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Les docstrings des outils sont en français et assez minimales. Le paramètre 'filter' est documenté uniquement comme 'Objet de type XxxFilterInput' sans préciser la structure attendue (e.g., {\"code\": {\"eq\": \"EU\"}}), ce qui peut rendre l'outil difficile à utiliser pour un LLM.",
-      "severite": "mineur",
-      "ligne": null
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Dans la fonction '_verify_pkce', l'exception capturée est 'ValueError' dans le commentaire contextuel mais le code catch générique 'Exception' n'est pas présent — seul 'ValueError' est attrapé via try/except. Cependant, 'encode(\"ascii\")' lève 'UnicodeEncodeError' (sous-classe de 'ValueError') donc c'est correct.",
-      "severite": "mineur",
-      "ligne": null
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "ok",
+      "preuve": "test: tools/call continent -> 1 request(s) received by the fake API; the MCP token is in none of the forwarded headers",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "non_applicable",
+      "preuve": "This is a GraphQL API wrapper. Tool arguments are passed as JSON variables in the GraphQL `variables` dict, not interpolated into query strings or source code. No literal escaping needed for a target language."
+    },
+    {
+      "point": "no_shell",
+      "statut": "non_applicable",
+      "preuve": "No subprocess, os.system, or shell calls anywhere in the code. Pure HTTP/GraphQL API wrapper."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "non_applicable",
+      "preuve": "No command-line calls. Arguments are passed as GraphQL variables in JSON body, not as command arguments."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Enrichir les docstrings des outils avec des exemples de valeurs pour les paramètres 'filter' (ex: {\"code\": {\"eq\": \"EU\"}} pour ContinentFilterInput), afin d'améliorer l'utilisation par les LLMs.",
-    "Ajouter une validation légère des paramètres obligatoires (ex: vérifier que 'code' n'est pas vide dans les outils 'continent', 'country', 'language') pour retourner des messages d'erreur clairs plutôt que des erreurs GraphQL opaques.",
-    "Considérer l'ajout d'un champ 'name' dans les sous-requêtes des continents imbriqués (actuellement remplacés par '__typename') pour rendre les réponses plus exploitables sans requêtes supplémentaires.",
-    "Les sous-objets imbriqués utilisent '__typename' au lieu de vrais champs dans certains cas (ex: continent { __typename } dans les pays), ce qui limite l'utilité des données retournées. Exposer au moins les champs 'code' et 'name' dans ces sous-objets."
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The code is well-structured with clear helpers (_api_result, _api_error, _response_result, _untrusted_api, _redact), a single HTTP client per tool call, one pattern replicated consistently across all 6 tools, and infrastructure clearly separated from tool logic. Minor: `import json as _res_json` and `from pathlib import Path as _ResPath` are imported but never used (harmless redundancies).",
+    "coverage": "All 6 GraphQL operations from the source spec (continent, continents, countries, country, language, languages) are exposed as working MCP tools. Full coverage with appropriate optional/required parameter handling.",
+    "auth": "All security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked, no token passthrough. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. Complete OAuth 2.0 + PKCE implementation with proper JWT HS256 signing, audience validation, single-use codes, and refresh token rotation.",
+    "docs": "Every tool has a clear description, parameter descriptions with examples, and return type documentation. Prompts are well-described and reference valid tools. All annotations are present and consistent.",
+    "fidelity": "All 6 tools faithfully reproduce the source spec: correct HTTP method (POST to GraphQL endpoint), correct parameter locations (body via JSON variables), correct required/optional distinctions, correct types (str for code, dict|None for filter). GraphQL queries request the documented response fields.",
+    "robustness": "API responses are wrapped with _untrusted_api (bounded, delimited, with untrusted content markers and random token), sensitive fields redacted, error bodies bounded at 500 chars, timeouts set at 30s, GraphQL errors handled separately from HTTP errors. No injection paths (parameters passed as GraphQL variables in JSON, not interpolated). No shell calls."
+  },
+  "scores_par_critere": {
+    "structure": 8.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 9.0,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Complete OAuth 2.0 Authorization Code + PKCE implementation with JWT HS256, audience validation (RFC 8707), refresh token rotation, and single-use code enforcement",
+    "All dynamic security tests pass: token_header_only, all_mcp_routes_authenticated, login_page_escaped, origin_validated, token_audience_and_expiry_checked, no_token_passthrough",
+    "Excellent API response security: untrusted content markers with random tokens, bounded output (MCP_MAX_RESPONSE_CHARS), sensitive field redaction, and GraphQL error separation",
+    "Full coverage of all 6 GraphQL operations with correct parameter handling (required vs optional, body placement via JSON variables)",
+    "RFC 9728 metadata endpoint present with correct bearer_methods_supported=[\"header\"] declaration",
+    "MCP_READ_ONLY mode support with proper tool removal for least-privilege operation",
+    "Structured tool call logging (OWASP MCP08) without leaking arguments or secrets"
   ],
-  "verdict_beta": "Serveur MCP de très bonne qualité, généré proprement par mcp-forge. Les 6 opérations GraphQL de l'API de référence géographique sont toutes couvertes avec une gestion d'erreurs solide. L'infrastructure OAuth 2.0 + PKCE est complète et sécurisée. Les points d'amélioration sont mineurs : enrichir la documentation des paramètres filtres pour les LLMs et exposer davantage de champs dans les sous-objets imbriqués (actuellement réduits à __typename). Prêt pour une utilisation en beta avec ces réserves mineures."
+  "ameliorations_prioritaires": [
+    "Remove unused imports `import json as _res_json` and `from pathlib import Path as _ResPath` to keep the codebase clean",
+    "The `_request_token` ContextVar is declared and set but never read by the tool functions (they use DEFAULT_HEADERS without authentication toward the downstream public GraphQL API — which is correct since the API requires no auth, but the ContextVar is dead code)",
+    "Consider adding the `name` field to GraphQL selection sets for continent sub-objects in the `continent` and `language` queries (currently uses `__typename` placeholder for nested objects), which may limit the utility of the response"
+  ],
+  "verdict_beta": "Excellent MCP server generated by mcp-forge. All security tests pass, full GraphQL operation coverage, robust response handling with untrusted content markers and sensitive field redaction, and a complete OAuth 2.0 + PKCE implementation conforming to the MCP specification. Only minor code cleanliness issues (two unused imports, a dead ContextVar) prevent a perfect score. Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 8.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 9.0,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 63662,
+  "chars_evaluated": 63662,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 26169,
+    "output_tokens": 1813,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

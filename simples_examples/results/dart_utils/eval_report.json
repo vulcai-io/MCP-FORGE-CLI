@@ -1,45 +1,164 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
-    "robustness": 7.0
-  },
-  "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans `_run_script` et `_to_literal`, évitant la répétition de code entre les outils.",
-    "Implémentation OAuth 2.0 complète avec PKCE S256, rate limiting, validation de redirect_uri, et protection contre les open redirects.",
-    "Gestion robuste des fichiers temporaires avec nettoyage systématique dans le bloc `finally`.",
-    "Compatibilité Windows gérée explicitement via `shell=(os.name == 'nt')` pour les scripts Dart installés via Flutter.",
-    "Docstrings claires et informatives pour chaque outil MCP, incluant la description des arguments et du retour.",
-    "Le serveur est configurable via variables d'environnement (`DART_SOURCE_DIR`, `MCP_SERVER_TOKEN`, `MCP_SERVER_URL`) sans secrets codés en dur.",
-    "La fonction `_to_literal` gère correctement les types Python (bool, int, float, str, list) en littéraux Dart valides."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "String args go through _quote_string(value, \"json_dollar\") which uses json.dumps(value).replace(\"$\", \"\\\\$\") to neutralize Dart string interpolation. Numeric args use repr(). List items validated by _item_literal()."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"dart\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tool arguments are written as literals into source code injected into a temp file, never passed as command-line arguments to dart. The only CLI args are [\"dart\", tmp_path] where tmp_path is a tempfile path."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Dans `_run_script`, le driver Dart généré utilise `void main()` mais si le fichier source contient déjà une fonction `main()`, cela provoquera une erreur de compilation Dart ('main' is already defined). Il faudrait renommer le point d'entrée ou vérifier l'absence de `main` existant.",
-      "ligne": 57,
-      "severite": "majeur"
+      "description": "The sumList tool generates a Dart list literal with the form ('<double>[', ']', 'float', False), producing e.g. `<double>[1.0, 2.0]`. However, Dart's typed list literal syntax is `<double>[...]` only when constructing a List<double>; this is valid Dart syntax and should work correctly. No actual bug here — this is correct.",
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [('<double>[', ']', 'float', False)])]",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     },
     {
-      "description": "Dans `sum_list`, le paramètre `numbers` est typé comme `list` (non-typé génériquement) sans contrainte sur le contenu. Si l'LLM passe une liste de strings, `_to_literal` génèrera du Dart syntaxiquement valide mais sémantiquement incorrect pour `sumList`. Un typage `list[float]` ou une validation serait préférable.",
-      "ligne": 118,
-      "severite": "mineur"
-    },
-    {
-      "description": "L'injection de `call_expr` dans le driver Dart n'est pas protégée contre l'injection de code. Une valeur de chaîne malicieuse passée à `reverse_string` (ex: contenant `);} void evil(){`) pourrait générer du code Dart arbitraire exécuté via subprocess. La sérialisation via `_to_literal` protège les strings mais pas les listes imbriquées complexes.",
-      "ligne": null,
-      "severite": "mineur"
+      "description": "The warmup driver script uses `void main() { print(\"ok\"); }` which is a valid minimal Dart program, but `out` variable is computed but never used in _warm_up(). This is a harmless dead variable (no runtime impact).",
+      "severite": "mineur",
+      "critere": "structure",
+      "extrait_code": "out = os.path.join(tmp_dir, \"main\" + (\".exe\" if os.name == \"nt\" else \".out\"))",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Vérifier ou éviter les conflits de `main()` dans le fichier source Dart : soit détecter et renommer, soit utiliser un mécanisme d'isolation (ex: envelopper le source dans une fonction ou une classe).",
-    "Typer plus précisément `numbers: list` en `numbers: list[float]` dans `sum_list` pour guider l'LLM et réduire les erreurs de type.",
-    "Ajouter un mécanisme de cache ou de compilation AOT pour éviter de recompiler le fichier Dart à chaque appel, améliorant significativement les performances.",
-    "Ajouter une validation de la taille des arguments (ex: liste trop longue, entiers trop grands pour le factorial) pour éviter des calculs excessivement longs ou des timeout subprocess.",
-    "Envisager de capturer séparément `stdout` et `stderr` pour distinguer les résultats normaux des avertissements Dart non-fatals qui pourraient polluer la sortie."
+  "justifications_par_critere": {
+    "structure": "The code is well-factored: a single _run_script helper shared by all tools, _to_literal/_quote_string/_arg_literal helpers for safe code generation, _build_http_app isolating the HTTP/OAuth infrastructure, and a warmup mechanism for toolchain cold starts. The only minor redundancy is a dead `out` variable in _warm_up(). Fits the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are covered by 4 working tools. No operation is missing or excluded without justification. 10/10.",
+    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header, audience and expiry checked, RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource/mcp), origin validation enforced, login page escaped, no token passthrough (N/A for codebase). All dynamic security tests pass. 10/10.",
+    "docs": "Each tool has a clear docstring describing its purpose, the parameter, and return value. Prompts are present and useful. MCP annotations are present on all tools. The readOnlyHint=False on purely computational tools is per design for codebase servers (rule 22). Minor: 'Returns: Result of the Dart function.' is generic but acceptable. Fits 8-9 band.",
+    "fidelity": "Parameter types match the source facts: n: int for isPrime/factorial, s: str for reverseString (source says 'untyped', str is reasonable), numbers: list[float] for sumList (source says List<double>). The Dart list literal form '<double>[...]' is correct Dart syntax. Function call expressions match the source function names exactly. 9/10.",
+    "robustness": "No shell injection path: subprocess called with explicit argv, dart interpreter resolved via shutil.which, tool arguments escaped via _quote_string('json_dollar') for strings and repr() for numbers, list items validated by _item_literal(), _MAX_ARG_CHARS bounds input size, timeout=30 on subprocess, warmup timeout=120. No injection paths identified. 9/10."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 10.0,
+    "auth": 10.0,
+    "docs": 8.0,
+    "fidelity": 9.0,
+    "robustness": 9.0
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete and conformant OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience/expiry checking, and origin validation — all dynamic security tests pass.",
+    "All 4 source operations are covered by working tools with correct parameter types and function call expressions.",
+    "Excellent injection prevention: Dart string interpolation ($-signs) neutralized by json_dollar escaping, numeric args via repr(), list items validated, subprocess called without shell, input size bounded by MCP_MAX_ARG_CHARS.",
+    "Well-factored structure: single _run_script helper, shared literal-escaping helpers, toolchain warmup mechanism for cold Dart starts, per-task ContextVar for token isolation.",
+    "MCP annotations present on all tools; tool call logging (OWASP MCP08) and read-only mode (OWASP MCP02) implemented; prompts are useful and well-formed."
   ],
-  "verdict_beta": "Serveur MCP de qualité solide pour un cas d'usage original (exécution de fonctions Dart via subprocess). L'architecture est bien pensée avec une logique commune extraite, une authentification OAuth 2.0 complète, et une bonne gestion des ressources. Le principal risque en production est la collision potentielle de `main()` si les fichiers source Dart en contiennent déjà une — ce qui pourrait bloquer tous les outils. Recommandé pour usage beta avec correction du bug `main()` en priorité."
+  "ameliorations_prioritaires": [
+    "The docstring return descriptions are generic ('Result of the Dart function.') — describing the actual return type (bool for isPrime, int for factorial, String for reverseString, double/num for sumList) would improve usability for LLM clients.",
+    "The dead variable `out` in _warm_up() (the compiled output path) can be removed to clean up the warmup code."
+  ],
+  "verdict_beta": "Excellent server. All 4 operations are covered, security is fully conformant (OAuth 2.0 + PKCE, RFC 9728, origin validation, injection-safe Dart literal generation), and the code is well-structured. Only minor cosmetic issues found (generic return descriptions, one dead variable). Ready for production use with the dart interpreter available.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False is set on utils_isprime and utils_factorial, which are purely computational read-only operations (isPrime, factorial). For a codebase server, rule 22 states readOnlyHint=False is deliberate for codebase tools because the server cannot see side effects — this is by design and correct per the evaluation rules.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to the purely computational tools (isPrime, factorial, reverseString, sumList) if a future version of mcp-forge can determine that the Dart functions have no side effects — though for codebase servers this is intentionally left as False per current design.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 10.0,
+      "docs": 8.0,
+      "fidelity": 9.0,
+      "robustness": 9.0
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58149,
+  "chars_evaluated": 58149,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24517,
+    "output_tokens": 2258,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

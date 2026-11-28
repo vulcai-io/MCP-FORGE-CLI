@@ -1,45 +1,154 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture propre avec extraction de la logique commune dans _run_script() et _to_literal(), évitant la répétition de code dans chaque outil MCP.",
-    "Implémentation OAuth 2.0 + PKCE (S256) complète et correcte, avec rate limiting, whitelist de redirect_uri, et nettoyage des codes expirés.",
-    "Gestion soigneuse des spécificités C# 'top-level statements' : réorganisation des using avant le Console.WriteLine() pour respecter l'ordre exigé par le compilateur (CS8803/CS1529).",
-    "Nettoyage systématique des fichiers temporaires via finally/os.unlink, même en cas d'erreur subprocess.",
-    "La logique shell=True conditionnelle (Windows uniquement) est pertinente et bien commentée.",
-    "Les types Python des paramètres MCP (int, str, list[float]) correspondent bien aux types C# attendus.",
-    "_CSHARP_SOURCE_DIR redéfinissable via variable d'environnement pour la portabilité."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with style='json' uses json.dumps() for strings; list items use _item_literal with float()/int() conversion; _check_arg_size limits length to MCP_MAX_ARG_CHARS."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"dotnet\", \"run\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True argument anywhere."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "tmp_path is a path to a temp file (not user input), and user arguments are injected only as C# literals inside the driver source, not as subprocess arguments."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Dans _run_script(), la commande subprocess utilise 'dotnet run fichier.cs' mais 'dotnet run' attend un projet ou solution, pas un fichier .cs isolé. La bonne commande pour exécuter un fichier .cs isolé avec le SDK .NET 7+ est 'dotnet-script fichier.cs' ou 'dotnet script fichier.cs' (via dotnet-script), ou bien compiler puis exécuter. 'dotnet run <fichier.cs>' n'est pas valide sans .csproj — le fichier .cs serait interprété comme un argument non reconnu par 'dotnet run', provoquant une erreur systématique.",
-      "ligne": 72,
-      "severite": "majeur"
-    },
-    {
-      "description": "La regex _using_match pour extraire l'en-tête using ne capture que les lignes 'using X.Y.Z;' sans gérer les formes 'using static ...;', 'using Alias = ...;', 'global using ...;', ni les blocs using imbriqués. Cela peut conduire à un driver mal formé si le fichier source utilise ces formes modernes (C# 6+/C# 10+).",
-      "ligne": 57,
-      "severite": "mineur"
-    },
-    {
-      "description": "_to_literal() encode les listes comme 'new double[] {...}' quel que soit le type réel des éléments. Pour utils_sumlist (list[float]), c'est correct. Mais si un futur outil passe une liste d'entiers ou de strings, la conversion sera incorrecte (ex: strings dans un tableau double[] lèverait une erreur C#). La conception est fragile pour extension.",
-      "ligne": 100,
-      "severite": "mineur"
+      "description": "The _item_literal function uses kind 'float' for elements of the double[] array (form tuple ('new double[] {', '}', 'float', False)), which calls repr(float(value)). In Python, repr(float(3.0)) produces '3.0' which is a valid C# double literal. However, integers like 1 produce '1.0' and special values are guarded. This is a minor concern: the kind 'float' maps correctly to C# double. No actual bug here, but the form uses 'float' instead of a more explicit 'double'; this is cosmetic.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [('new double[] {', '}', 'float', False)])]",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Corriger la commande subprocess : remplacer ['dotnet', 'run', tmp_path] par une approche valide pour exécuter un .cs isolé — soit via dotnet-script (['dotnet', 'script', tmp_path]), soit en créant un répertoire temporaire avec un .csproj minimal, soit via 'dotnet csi' (C# Interactive). Documenter clairement la dépendance exacte requise.",
-    "Étendre la regex d'extraction des using pour couvrir 'using static', 'using Alias =', 'global using' afin d'assurer la compatibilité avec C# moderne (6+/10+).",
-    "Ajouter une validation des arguments avant l'appel C# : par exemple, vérifier que n >= 0 pour Factorial (une valeur négative lève une exception C# non contrôlée qui remonte en stderr brut, sans message utilisateur clair).",
-    "Enrichir les docstrings des outils MCP avec les types de retour attendus (bool pour IsPrime, long/int pour Factorial, string pour ReverseString, double pour SumList) pour améliorer l'expérience LLM.",
-    "Envisager un cache ou une compilation AOT du fichier Utils.cs pour éviter la latence de démarrage du runtime .NET à chaque appel outil (le cold start dotnet peut dépasser 1-2 secondes)."
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single factored _run_script helper shared by all four tools, clean _to_literal/_quote_string/_arg_literal helpers, a background warmup thread, and the full OAuth/PKCE HTTP stack in _build_http_app(). No repeated logic per tool, no competing mechanisms. This is the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis (IsPrime, Factorial, ReverseString, SumList) are exposed as working MCP tools. 100% coverage with no unjustified exclusions. This is the 9-10 band.",
+    "auth": "All security tests pass: token only from Authorization header, every /mcp route authenticated, login page escaped, origin validated, audience and expiry checked. Full OAuth 2.0 + PKCE with RFC 9728 metadata endpoint, WWW-Authenticate with resource_metadata, no token passthrough (codebase server). No major gaps found. This is the 9-10 band.",
+    "docs": "Each tool has a clear docstring describing its purpose, arguments with descriptions, and return value. Prompts are well-described. The only very minor issues are that the return description is generic ('Result of the C# function') and readOnlyHint=False on purely computational codebase tools is by design per rule 22. This is the 7-8 band.",
+    "fidelity": "All four tools match their source signatures: utils_isprime(n: int), utils_factorial(n: int), utils_reversestring(s: str), utils_sumlist(numbers: list[float]) mapped to double[]. Parameter types match the declared types from the source facts. The form tuple ('new double[] {', '}', 'float', False) correctly generates C# double array literals. No type mismatches or wrong method calls. This is the 9-10 band.",
+    "robustness": "No shell is used; arguments are escaped as C# literals using json.dumps (strings) and repr (numbers); _check_arg_size bounds input at MCP_MAX_ARG_CHARS (default 10000); timeouts are set (30s tool, 120s warmup); errors are returned as strings not exceptions; temp files are cleaned up in finally blocks. No injection paths identified. This is the 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 7.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token rotation, rate limiting, and SSRF-protected Client ID Metadata Document fetching.",
+    "All security tests pass: token only from Authorization header, every MCP route authenticated, login page XSS-escaped, Origin validated, token audience and expiry enforced.",
+    "Single factored _run_script helper avoids code duplication across all four tools; _to_literal/_quote_string/_arg_literal hierarchy handles C# literal generation safely.",
+    "100% operation coverage: all 4 source functions are exposed as working MCP tools with correct parameter types.",
+    "Robust subprocess execution: no shell, temp files cleaned up in finally blocks, timeouts enforced, background warmup thread prevents first-call timeouts.",
+    "Input size bounded by MCP_MAX_ARG_CHARS; string arguments escaped via json.dumps preventing C# code injection; numeric arguments converted through Python numeric types.",
+    "MCP_READ_ONLY mode removes non-read-only tools from the registry (not just hints), implementing actual least-privilege enforcement."
   ],
-  "verdict_beta": "Serveur mcp-forge fonctionnellement bien structuré avec une architecture solide (extraction _run_script, OAuth PKCE complet, gestion des fichiers temporaires). Le point bloquant principal est la commande subprocess `dotnet run fichier.cs` qui n'est pas la bonne invocation pour exécuter un .cs isolé sans .csproj — tous les outils retourneraient une erreur à l'exécution. Une fois ce bug corrigé et la commande dotnet adaptée (dotnet-script ou projet temporaire), le serveur serait pleinement opérationnel. Les autres problèmes sont mineurs. Recommandé pour la beta après correction du mode d'invocation dotnet."
+  "ameliorations_prioritaires": [
+    "Tool docstrings return description could be more specific (e.g., 'True/False for IsPrime', 'long integer for Factorial') rather than the generic 'Result of the C# function.'",
+    "The _item_literal kind 'float' used for double[] elements could be named 'double' for clarity, though it functions correctly by calling repr(float(value)).",
+    "Consider adding a prompt or tool description note about the dotnet SDK warm-up latency on first call, so users are not surprised by delays."
+  ],
+  "verdict_beta": "Excellent server. All 4 operations are covered, the OAuth/PKCE security stack is complete and all dynamic security tests pass, C# literal escaping prevents injection, and the shared _run_script helper makes the code clean and maintainable. Only very minor documentation improvements are suggested. Ready for production use with dotnet available on PATH.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "The readOnlyHint=False annotation is set on all four codebase tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Per rule 22, for a codebase server (_SOURCE_KIND = 'codebase'), readOnlyHint=False is deliberate and should not be reported. However, utils_isprime checks primality (purely computational read), utils_reversestring reverses a string (purely computational), and utils_sumlist sums a list (purely computational). These are marked readOnlyHint=False which is by design for codebase tools. No bug to report per rule 22.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 7.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58684,
+  "chars_evaluated": 58684,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24747,
+    "output_tokens": 2308,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

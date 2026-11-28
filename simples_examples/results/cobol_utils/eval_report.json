@@ -1,48 +1,152 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture originale et bien pensée : le serveur MCP orchestre des sous-programmes COBOL via GnuCOBOL, avec une gestion rigoureuse des formats source (FIXED/FREE) et du nom de binaire temporaire.",
-    "Implémentation OAuth 2.0 + PKCE S256 complète et sécurisée : rate limiting, whitelist de redirect_uri, nettoyage des codes expirés, comparison à temps constant via secrets.compare_digest.",
-    "Gestion soignée des spécificités Windows (COB_CONFIG_DIR dérivé dynamiquement) sans casser la portabilité Linux/macOS.",
-    "Les littéraux COBOL sont construits de manière défensive : _cobol_string_literal tronque à max_len et échappe les guillemets internes correctement.",
-    "Nettoyage systématique des fichiers temporaires dans le bloc finally, même en cas d'exception.",
-    "Commentaires techniques très détaillés expliquant les choix non évidents (format LIBRE pour le driver, ordre du PROGRAM-ID, bug MSYS2)."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_cobol_string_literal: control chars replaced with space, inner quotes doubled ('\"' -> '\"\"'), truncated to max_len. _cobol_numeric_literal: str(int(value)) ensures only digits."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program(['cobc', ...]), capture_output=True, text=True, timeout=30, env=_cobc_env()) — no shell=True, argument list used. bandit: ok."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "_cobol_numeric_literal uses str(int(value)) (only digits); _cobol_string_literal truncates and escapes into a COBOL string literal embedded in source, not passed as command-line arguments."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Dans _run_cobol_driver, le token _request_token est importé mais jamais utilisé dans la logique principale des outils (check_is_prime, compute_factorial, reverse_string). Ce n'est pas un bug bloquant pour les outils eux-mêmes, mais _request_token.set() dans _TokenMiddleware ne protège pas les appels aux outils MCP car handle_sse vérifie le token à la connexion SSE uniquement — une fois connecté, aucun appel tool individuel n'est revérifié. C'est le comportement attendu pour SSE/MCP, donc mineur.",
+      "description": "No prompt for utils_reverse_string is defined in _PROMPTS. The two defined prompts cover only is_prime and factorial, leaving the third tool without a suggested prompt.",
+      "ligne": null,
       "severite": "mineur",
-      "ligne": null
-    },
-    {
-      "description": "La validation d'entrée pour n et n2 (paramètres PIC 9(4)) ne rejette pas les valeurs négatives : _cobol_numeric_literal appelle int() puis str(), ce qui pour une valeur négative comme -5 produit '-5', invalide pour un PIC 9(4) COBOL et causera une erreur de compilation. Une vérification de borne (0 ≤ n ≤ 9999) devrait être faite avant la construction du driver.",
-      "severite": "majeur",
-      "ligne": null
-    },
-    {
-      "description": "compute_factorial avec PIC 9(9) comme type de résultat est limité à 999 999 999 (9 chiffres), soit environ 12! = 479 001 600. Pour n=13 (6 227 020 800), le résultat déborde silencieusement en COBOL (troncature). La docstring annonce '0 à 9999' mais les valeurs > 12 produiront des résultats incorrects sans avertissement.",
-      "severite": "majeur",
-      "ligne": null
-    },
-    {
-      "description": "Dans handle_sse, le token est lu via _request_token.get() AVANT que _TokenMiddleware ait forcément eu l'occasion de le setter pour cette requête précise, car ContextVar est par tâche asyncio. Dans Starlette/uvicorn avec le middleware ASGI wrappé, l'ordre d'exécution garantit que _TokenMiddleware.__call__ s'exécute avant handle_sse — donc c'est correct en pratique. Mineur : une vérification explicite du header Authorization dans handle_sse serait plus lisible.",
-      "severite": "mineur",
-      "ligne": null
+      "critere": "docs",
+      "extrait_code": "_PROMPTS = [{'name': 'check_prime_number', ...}, {'name': 'compute_factorial', ...}]",
+      "origine": "generateur",
+      "verification": "not confirmed: no checkable code excerpt",
+      "cap_eligible": false
     }
   ],
-  "ameliorations_prioritaires": [
-    "Ajouter une validation explicite des bornes pour n et n2 (0 ≤ valeur ≤ 9999) avant de construire le driver COBOL, avec retour d'erreur clair en cas de valeur hors plage ou négative.",
-    "Documenter clairement la limite pratique de compute_factorial (n ≤ 12 pour éviter le dépassement PIC 9(9)) ou agrandir le champ résultat (ex: PIC 9(18) ou S9(18) COMP-5) et adapter numeric_output en conséquence.",
-    "Ajouter un mécanisme de sandbox ou de timeout plus agressif pour la compilation COBOL afin d'éviter une utilisation abusive (la compilation de code arbitraire via subprocess présente un risque si COBOL_SOURCE_DIR est modifiable par un attaquant).",
-    "Envisager de vérifier que COBOL_SOURCE_DIR et les fichiers .CBL ne sont pas world-writable au démarrage, pour éviter une injection de code COBOL malveillant."
+  "justifications_par_critere": {
+    "structure": "The code is well-factored: a single _run_cobol_driver helper centralises compilation and execution, _cobol_numeric_literal and _cobol_string_literal handle escaping, and the OAuth/HTTP infrastructure is in one self-contained function. No duplication between tools. Minor unused helper _env_with_program_dir is present but harmless.",
+    "coverage": "The generator found 3 callable operations and 3 tools are defined: utils_is_prime, utils_factorial, utils_reverse_string — full 1:1 coverage with no justified exclusions needed.",
+    "auth": "All security tests passed: token only from Authorization header, every /mcp request authenticated, login page escaped, Origin validated, audience and expiry checked. Full RFC 9728 metadata endpoint present. No passthrough (non-applicable for codebase). No gaps found.",
+    "docs": "Tool docstrings are correct and useful, with parameter ranges stated. Two minor gaps: (1) no prompt for utils_reverse_string; (2) the factorial docstring says range 0-9999 while the COBOL PIC 9(4) field supports 0-9999, consistent, but the consequence of overflow is not stated. These are minor.",
+    "fidelity": "Parameter types match the source facts: n and n2 are integers (PIC 9(4) in COBOL), s is a string (PIC X(50)). The source lists s as 'untyped in the source', and the generated code uses str, which is appropriate. COBOL literals are correctly built. No type or parameter location mismatches.",
+    "robustness": "No shell is used; timeouts are set (30s compile, 10s run); COBOL literals are properly escaped (control chars replaced, quotes doubled, length bounded); numeric parameters are sanitised with int(). The _cobol_numeric_literal does not explicitly validate the range 0-9999, so a negative integer or a very large integer will produce a COBOL literal that may compile but overflow silently — a minor robustness gap but not a crash in the Python layer."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.0,
+    "fidelity": 9.0,
+    "robustness": 8.5
+  },
+  "score_global": 9.0,
+  "points_forts": [
+    "Full 1:1 coverage of all 3 source operations with well-structured, non-duplicated tool implementations",
+    "Excellent COBOL literal escaping: control characters neutralised, quotes doubled, length bounded, numeric values forced through int()",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, rate limiting, SSRF-protected CIMD fetching, and stateless token rotation",
+    "No shell invocation anywhere; programs resolved via shutil.which with PATHEXT support on Windows; all subprocesses use argument lists",
+    "MCP_READ_ONLY mode and per-call tool logging (OWASP MCP08) implemented cleanly"
   ],
-  "verdict_beta": "Serveur MCP de qualité solide pour une génération automatique : l'architecture COBOL-driver est ingénieuse et bien documentée, l'OAuth/PKCE est complet et robuste. Deux bugs majeurs à corriger avant production — la validation des entiers négatifs (qui crashe le compilateur COBOL) et le dépassement silencieux de PIC 9(9) pour les factorielles de grands nombres. Le reste est soigné et prêt pour un usage beta avec les correctifs mentionnés."
+  "ameliorations_prioritaires": [
+    "Add a prompt template for utils_reverse_string (currently only is_prime and factorial have prompts)",
+    "Consider validating the numeric range 1-9999 in utils_is_prime and utils_factorial at the Python level to return a clear error rather than relying on COBOL PIC field overflow behaviour",
+    "Document in the tool docstrings what happens when input exceeds the COBOL field size (e.g. PIC 9(4) silently truncates or errors at compile time)"
+  ],
+  "verdict_beta": "Solid, production-ready MCP server for COBOL utility functions. All three operations are covered, the security model is complete and all dynamic tests pass. Only minor documentation gaps (missing reverse_string prompt, no overflow warning). Score: 9.0/10.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on all three codebase tools is correct per rule 22 (codebase server). However, the utils_is_prime tool docstring does not mention the risk that an integer beyond 9999 will cause a COBOL compilation error (PIC 9(4) overflow). This is a minor doc gap — the range is stated but the consequence is not.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.0,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.0,
+      "fidelity": 9.0,
+      "robustness": 8.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 52250,
+  "chars_evaluated": 52250,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 22744,
+    "output_tokens": 1909,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

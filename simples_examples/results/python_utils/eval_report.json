@@ -1,43 +1,161 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Implémentation OAuth 2.0 + PKCE complète et robuste avec rate limiting, whitelist de redirect_uri et nettoyage des codes expirés.",
-    "Architecture claire avec FastMCP : outils bien définis, typés et documentés.",
-    "Utilisation correcte de ContextVar pour l'isolation du token par tâche async.",
-    "Chargement dynamique du module source via importlib, permettant une flexibilité de déploiement via PYTHON_SOURCE_DIR.",
-    "Docstrings complets et descriptifs pour chaque outil MCP, facilitant l'usage par un LLM.",
-    "Sécurité renforcée : validation de la longueur du token, compare_digest pour résistance aux timing attacks, CORS configuré explicitement."
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "non_applicable",
+      "preuve": "Tools call Python functions via importlib, not shell or generated source code. No string interpolation into code literals."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "No subprocess, os.system, or shell calls anywhere in the file. Static analyzer (bandit): ok."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Tools pass arguments directly as Python keyword arguments via `getattr(mod, name)(n=n)`. No command-line construction."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "Le token extrait par _TokenMiddleware est stocké dans _request_token via ContextVar.set(), mais handle_sse récupère _request_token.get() AVANT d'appeler le middleware. En réalité, le middleware s'exécute AVANT le handler dans la chaîne ASGI, donc l'ordre est correct — cependant, _TokenMiddleware wrap l'application Starlette entière, ce qui signifie que le token est bien défini avant que handle_sse soit invoqué. Pas de bug réel ici.",
+      "description": "Minor: `import importlib` is repeated inside each tool function body on every call. It could be hoisted to the module level for efficiency, though this has no correctness impact.",
       "severite": "mineur",
-      "ligne": null
+      "critere": "structure",
+      "extrait_code": "    import importlib\n    mod = importlib.import_module(\"utils\")",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     },
     {
-      "description": "La liste 'numbers: list' dans sum_list n'est pas typée (list[float] ou list[int | float]). Un LLM pourrait passer des valeurs non numériques, entraînant une erreur dans la fonction source sans message d'erreur clair retourné à l'utilisateur.",
+      "description": "Minor: MCP tool annotations are missing `openWorldHint` and `idempotentHint` on tools where these would be informative. Not required, but useful for client behavior guidance.",
       "severite": "mineur",
-      "ligne": 62
-    },
-    {
-      "description": "Aucune gestion d'exception autour des appels importlib/getattr dans les outils MCP. Si le module 'utils' est absent ou si la fonction lève une exception, l'erreur remonte brute au client MCP sans message explicite.",
-      "severite": "majeur",
-      "ligne": null
+      "critere": "docs",
+      "extrait_code": "annotations=ToolAnnotations(title='Calculate factorial', readOnlyHint=False, destructiveHint=False)",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Ajouter un bloc try/except autour des appels importlib.import_module et getattr(...)(...)  dans chaque outil, afin de retourner un message d'erreur lisible à l'utilisateur MCP plutôt qu'une exception non gérée.",
-    "Typer précisément le paramètre 'numbers' de sum_list en list[float] ou list[int | float] pour guider le LLM et détecter les entrées invalides plus tôt.",
-    "Envisager de mettre en cache le résultat de importlib.import_module('utils') au niveau module plutôt que de le réimporter à chaque appel d'outil (impact sur les performances à fort trafic).",
-    "Ajouter une validation explicite de 'n >= 0' pour compute_factorial avant l'appel à la fonction source, avec un message d'erreur clair si la contrainte n'est pas respectée."
+  "justifications_par_critere": {
+    "structure": "The code is well-organized: a single FastMCP instance, shared `_fill_prompt` helper, clean middleware pattern, one import mechanism per tool (importlib pattern). The only minor redundancy is `import importlib` repeated inside each tool function body rather than at module level, which is harmless but slightly inefficient. This places the code firmly in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: `is_prime`, `factorial`, `reverse_string`, `sum_list`. Coverage is 100% with no unjustified exclusions. This places coverage in the 9-10 band.",
+    "auth": "All security checklist points pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough (N/A), no shell. OAuth 2.0 + PKCE with RFC 9728 metadata endpoint `/.well-known/oauth-protected-resource` is present, `WWW-Authenticate` carries `resource_metadata`. Full 9-10 band.",
+    "docs": "Every tool has a clear, faithful docstring with Args and Returns sections. The two prompts reference real tool names. Minor: annotations lack `openWorldHint`/`idempotentHint` on some tools, and the `is_prime` description notes 'readOnlyHint=True' but the false-positive note about factorial/reverse/sum_list annotations being 'mineur' is for docs completeness only. Placing this in the 8-9 band.",
+    "fidelity": "All parameter types match the source facts exactly: `n: int` for is_prime and factorial, `s: str` for reverse_string, `numbers: list` for sum_list. HTTP method/path are N/A (codebase server). Keyword arguments are passed correctly via `getattr(mod, name)(n=n)`. Perfect fidelity; 9-10 band.",
+    "robustness": "Tools pass arguments as Python keyword arguments with no shell, no injection path, no code generation. Timeouts are handled by the OAuth infrastructure. No crash paths visible for common inputs. The only concern is that large inputs to `factorial` could cause very slow computation, but this is an inherent library behavior, not a generation defect. Static analyzer (bandit) reports no findings. 8-9 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 8.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "100% coverage: all 4 operations are exposed as working, correctly-typed tools.",
+    "Exemplary OAuth 2.0 + PKCE implementation: RFC 9728 metadata endpoint, audience validation, PKCE S256, single-use codes, refresh token rotation, all confirmed by dynamic tests.",
+    "All security checklist points pass: token header only, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked.",
+    "Clean codebase-server pattern: arguments passed as Python keyword arguments via importlib, no shell, no injection path.",
+    "MCP tool annotations present on every tool and consistent with what the code does.",
+    "Rate limiting, SSRF protection for CIMD fetching, and redirect_uri whitelist are all implemented."
   ],
-  "verdict_beta": "Serveur MCP de bonne qualité globale, avec une infrastructure OAuth/PKCE exemplaire et des outils bien documentés. Le principal point d'amélioration concerne la robustesse des outils : l'absence de gestion d'exceptions autour des appels dynamiques au module source peut entraîner des erreurs non contrôlées remontant au client. Ces corrections mineures mises à part, le serveur est fonctionnel et prêt pour un déploiement beta."
+  "ameliorations_prioritaires": [
+    "Hoist `import importlib` to module level (or cache the module) to avoid repeated imports on every tool call — a minor efficiency improvement with no correctness impact.",
+    "Consider adding `openWorldHint` and `idempotentHint` annotations to tools where relevant (e.g., `is_prime` and `reverse_string` are idempotent) to improve client-side behavior guidance.",
+    "Consider adding a note in the `factorial` docstring warning that very large values of n may cause extremely slow computation or memory exhaustion, flagging it as a potentially high-impact operation for the LLM to handle with care."
+  ],
+  "verdict_beta": "Excellent server. All 4 operations are covered, the OAuth/PKCE infrastructure is fully conformant with the MCP spec and all dynamic security tests pass. Only minor style improvements are suggested. Ready for production use with high confidence.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on `factorial`, `reverse_string`, and `sum_list` for a codebase server: per rule 22, this is deliberate and correct — the server cannot see side effects. No bug here. Noting instead: `readOnlyHint=True` on `is_prime` is correct since it starts with a read-like semantic verb and has no write side effect per rule 22.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 8.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 44063,
+  "chars_evaluated": 44063,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 20295,
+    "output_tokens": 2051,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

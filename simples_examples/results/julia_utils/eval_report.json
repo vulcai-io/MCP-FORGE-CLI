@@ -1,45 +1,157 @@
 {
-  "score_global": 8.5,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Architecture originale et bien pensée : appel de fonctions Julia via subprocess avec gestion correcte des littéraux (chaînes en guillemets doubles, booléens, None → nothing)",
-    "La fonction _to_julia_literal couvre tous les types utiles et évite les pièges classiques (guillemets simples Julia = Char, pas String)",
-    "OAuth 2.0 + PKCE complet et robuste : rate limiting, whitelist des redirect_uri, nettoyage des codes expirés, compare_digest constant-time",
-    "_TokenMiddleware gère correctement l'extraction du bearer token depuis l'en-tête Authorization ET le query-string",
-    "Vérification de disponibilité de Julia (shutil.which) avant chaque appel, avec retour d'erreur explicite",
-    "Timeout de 30s sur les appels subprocess : adapté au démarrage de la JVM Julia",
-    "Utilisation de --startup-file=no pour accélérer les invocations Julia et éviter les effets de bord"
+  "checklist_securite": [
+    {
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_quote_string with 'json_dollar' style escapes '$' interpolation for Julia strings: json.dumps(value).replace('$', '\\\\$')"
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"julia\", \"--startup-file=no\", \"-e\", julia_code]), ...) — no shell=True, argument list used throughout."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Julia code is passed via -e flag as a single argument. User input is embedded as a Julia literal inside the code string, not as additional CLI arguments. The julia_code string is a single -e argument."
+    }
   ],
   "bugs_critiques": [
     {
-      "description": "handle_sse lit _request_token.get() AVANT que le middleware _TokenMiddleware ne l'ait défini pour la requête courante. Le ContextVar est initialisé à \"\" par défaut, donc si le token est passé tardivement ou si le contexte async diverge, la vérification peut échouer ou passer silencieusement. Ce comportement dépend de l'ordre d'exécution ASGI — à risque mais non garanti bloquant selon la version d'uvicorn.",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "La liste `numbers: list` dans sum_list n'est pas typée (list[float] ou list[int]). Si le LLM passe une liste mixte ou contenant des chaînes, _to_julia_literal sérialisera les chaînes avec json.dumps, produisant un tableau Julia hétérogène qui fera planter sum_list côté Julia. Pas de validation préalable du contenu de la liste.",
-      "ligne": null,
-      "severite": "mineur"
-    },
-    {
-      "description": "Le chemin include_path est construit avec os.path.join puis .replace('\\\\', '/') — cette approche fonctionne sur Windows mais le chemin passé à Julia via -e peut contenir des espaces ou des caractères spéciaux non échappés, potentiellement brisant l'expression Julia si le répertoire source contient des caractères inhabituels.",
-      "ligne": null,
-      "severite": "mineur"
+      "description": "Missing docstring annotation about excessive agency: utils_factorial_fn can overflow for large n (e.g. factorial(100000)), potentially causing very slow computation or memory exhaustion in the Julia subprocess, but the docstring does not warn about this. This is a minor documentation issue, not a crash in the MCP server itself.",
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "    Args:\n        n: The non-negative integer to calculate factorial for. Must be >= 0.\n    Returns:\n        Result of the Julia function.",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
-  "ameliorations_prioritaires": [
-    "Typer strictement le paramètre numbers en list[float] ou list[int | float] et valider son contenu avant la sérialisation Julia pour éviter des erreurs silencieuses côté Julia",
-    "Mutualiser la logique de construction et d'appel Julia (include_path, julia_code, subprocess.run) dans une fonction _call_julia(func_name, *args) pour éliminer la duplication de code entre les 4 outils",
-    "Ajouter une validation des entrées numériques (ex: n >= 0 pour factorial, n > 0 pour is_prime) directement dans Python avant d'invoquer Julia, pour produire des messages d'erreur clairs côté MCP",
-    "Documenter la variable d'environnement JULIA_SOURCE_DIR dans le README ou les commentaires de démarrage",
-    "Envisager un cache de session Julia (ex: julia daemon ou PackageCompiler sysimage) pour réduire la latence de démarrage JVM à chaque appel subprocess"
+  "justifications_par_critere": {
+    "structure": "The code is well-structured with clearly factored helpers (_to_julia_literal, _quote_string, _arg_literal, _resolve_program, _wait_for_warmup). One mechanism per concern: Julia literal escaping, subprocess execution, warmup management, OAuth/auth infrastructure. No competing mechanisms or duplicated logic. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial_fn, utils_reverse_string, utils_sum_list). No exclusions and no redundant tools. Full coverage scores in the 9-10 band.",
+    "auth": "Secrets come from environment variables only. Token read from Authorization header only (confirmed by dynamic test). All MCP routes authenticated (confirmed). Login page escaped (confirmed). No token passthrough (non-applicable for codebase server). Token audience and expiry checked (confirmed). Origin validated (confirmed). RFC 9728 /.well-known/oauth-protected-resource endpoint present. Full conformance scores in the 9-10 band.",
+    "docs": "Tool docstrings are correct and useful, describing the function, parameters, and return value. The only minor gaps are: (1) readOnlyHint=False on all tools is correct for codebase servers per rule 22; (2) factorial docstring could warn about large input performance. Otherwise descriptions are faithful and complete. Minor gaps place this in the 7-8 band.",
+    "fidelity": "Parameter types match the source: n as int (Julia Int), s as str (Julia String), numbers as list[float] mapped to Float64[...]. The Vector{Float64} form tuple ('Float64[', ']', 'float', False) correctly represents the Julia typed array literal. All parameter locations and required flags are respected. Scores in the 9-10 band.",
+    "robustness": "No shell used, literals properly escaped for Julia (json_dollar style escaping $), argument size bounded by _MAX_ARG_CHARS, subprocess timeouts set at 30s, warmup mechanism handles cold-start timeouts. No injection path identified. Errors returned cleanly. Scores in the 9-10 band."
+  },
+  "scores_par_critere": {
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 7.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.2,
+  "points_forts": [
+    "Complete and correct coverage of all 4 Julia utility functions with working tools",
+    "Robust Julia literal escaping including $ interpolation prevention (json_dollar style) for Julia code injection safety",
+    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, and token expiry enforcement — all confirmed by dynamic tests",
+    "No shell invocation anywhere; subprocess calls use argument lists with _resolve_program for cross-platform safety",
+    "Warm-up mechanism elegantly handles Julia's slow cold-start without breaking tool call timeouts",
+    "Input size bounded by MCP_MAX_ARG_CHARS; clear error messages returned on all failure paths",
+    "Origin validation, login page XSS escaping, and rate limiting all confirmed by dynamic security tests"
   ],
-  "verdict_beta": "Serveur MCP de qualité solide pour un cas d'usage original (bridge Python→Julia via subprocess). L'architecture OAuth/PKCE est complète et sécurisée. Le cœur fonctionnel est bien conçu avec _to_julia_literal. Les seuls points faibles sont mineurs : duplication de code entre les 4 outils, absence de validation des types de liste, et le paramètre `numbers: list` non typé. Aucun bug bloquant détecté. Recommandé pour beta avec les améliorations mineures listées."
+  "ameliorations_prioritaires": [
+    "Add a warning in the utils_factorial_fn docstring about large inputs (e.g., n > 10000) potentially causing very slow computation due to Julia's arbitrary-precision integers",
+    "Consider documenting MCP_MAX_ARG_CHARS in USAGE.md so operators know they can tune the input size limit"
+  ],
+  "verdict_beta": "Excellent server. All 4 Julia utility tools are correctly implemented with full coverage, robust literal escaping, no injection paths, and a complete OAuth 2.0/PKCE authentication stack confirmed by dynamic security tests. The code is well-structured with clean separation of concerns. Only minor documentation improvements are suggested. Ready for production use with Julia installed on the target machine.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on all codebase tools is correct per rule 22 (the server is _SOURCE_KIND='codebase'). No bug here — annotation is deliberate.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to utils_is_prime and utils_reverse_string since these are purely computational read operations (though rule 22 notes codebase tools with read-verb names could be marked read-only — the current False is also acceptable)",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.2,
+    "scores_par_critere": {
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 7.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 58706,
+  "chars_evaluated": 58706,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 24712,
+    "output_tokens": 1941,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

@@ -1,45 +1,135 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.0,
-    "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 8.5,
-    "robustness": 7.5
-  },
-  "points_forts": [
-    "Full OAuth 2.0 Authorization Code + PKCE (S256) implementation with rate limiting, redirect URI whitelist, and secure token comparison via secrets.compare_digest",
-    "Clean and consistent error handling across all tools: TimeoutException and RequestError are both caught and return user-friendly messages",
-    "BeautifulSoup HTML parsing with noise tag removal (script, style, nav, footer) produces clean, LLM-readable text output",
-    "Well-structured FastMCP tool definitions with clear docstrings describing args and return values",
-    "Per-request token isolation via ContextVar prevents cross-request token leakage in async context",
-    "_TokenMiddleware correctly extracts Bearer tokens from both Authorization header and query string fallback",
-    "Search tool correctly filters out None and empty-string params before building query string, avoiding unintended API behavior"
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "The _request_token ContextVar is set in _TokenMiddleware but the handle_sse function reads it with _request_token.get() synchronously before the async SSE connection is established. In an async context with Starlette/uvicorn, ContextVar propagation across async boundaries depends on the task context. If the SSE handler runs in a different asyncio Task than the middleware, the token will not be visible and _MCP_SERVER_TOKEN checks will always fail, blocking all SSE connections.",
-      "ligne": null,
-      "severite": "majeur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "The unused import of ContextVar (_request_token) is defined at module level but only actually used in the __main__ block's handle_sse and _TokenMiddleware. While not a crash, _request_token is declared with ContextVar at module level which is correct, but its .set() is only called inside _TokenMiddleware which is only instantiated in __main__. Tools themselves never use the token, so authentication of tool calls depends entirely on handle_sse — if the SSE token check fails silently (see above bug), tools are unprotected.",
-      "ligne": 14,
-      "severite": "mineur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "html.parser is used instead of lxml for BeautifulSoup. While functional, html.parser can fail or produce unexpected results on malformed Wikipedia HTML. This is a robustness concern rather than a crash, but could yield garbled text for some articles.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "ok",
+      "preuve": "test: tools/call get_w_index_php -> 1 request(s) received by the fake API; the MCP token is in none of the forwarded headers",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "non_applicable",
+      "preuve": "No generated source code; this is an HTTP API wrapper (website scraper). No code literals are assembled."
+    },
+    {
+      "point": "no_shell",
+      "statut": "non_applicable",
+      "preuve": "No subprocess or shell calls in the code. Pure HTTP client using httpx."
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "non_applicable",
+      "preuve": "No command-line tool invocations. No option injection surface exists."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Verify ContextVar token propagation in the async SSE handler: consider passing the token explicitly or ensuring _TokenMiddleware and handle_sse share the same asyncio Task context to guarantee the Bearer token is readable when needed",
-    "Add slug input validation (e.g., reject empty string, overly long slugs, or path traversal characters like '..') in get_wiki_page, list_wiki_links_here, and list_wiki_recent_changes before constructing the URL",
-    "Consider switching BeautifulSoup parser from 'html.parser' to 'lxml' for more robust HTML parsing of potentially malformed Wikipedia pages",
-    "Cap and sanitize the text returned by all tools (e.g., truncate at a reasonable character limit) to avoid overwhelming the LLM context window with very large Wikipedia articles",
-    "Add a tool to retrieve Wikipedia article metadata (revision, categories, last modified) via the MediaWiki API (/api.php) to complement content retrieval"
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The code is well-factored with shared helpers (_fetch, _visible_text, _untrusted, _path_value) reused consistently across all tools. OAuth/auth infrastructure is cleanly separated in _build_http_app(). No competing mechanisms or duplicated logic. Minor: `_request_token` ContextVar is set up but unused by the tools (they don't need it since they use a fixed bearer token), which is harmless.",
+    "coverage": "All 10 operations from the source spec are exposed as working tools. The generic slug-based tools (get_wiki_by_slug, get_wiki_special_whatlinkshere_by_slug, etc.) provide broad coverage. Fixed-path tools are complemented well. No operations missing.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with all security checks confirmed by dynamic tests: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough. RFC 9728 metadata endpoint present. No gaps found.",
+    "docs": "Every tool has a clear description, parameter explanations, and return value documentation. Prompts are well-described with example slugs. Tool titles are present. Minor: some tool descriptions could flag that content is from an external site, but the _untrusted wrapper handles this programmatically.",
+    "fidelity": "All 10 tools correctly implement their source spec methods (all GET), paths, and parameter locations (query vs path). Optional query parameters use the correct filtering pattern. Path parameters use _path_value() for proper encoding. Types match the spec. Tool annotations are present and consistent per the tool facts.",
+    "robustness": "Comprehensive robustness: redirect-following is bounded and origin-pinned (_RedirectRefused), external content is stripped of hidden text (anti-prompt-injection), bounded by MCP_MAX_CONTENT_CHARS, wrapped in _untrusted markers, explicit 30s timeouts, error responses properly handled, _path_value prevents path traversal. No injection surfaces."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Excellent security posture: all dynamic security tests passed — token header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough.",
+    "Robust external content handling: _visible_text() strips hidden elements (anti-prompt-injection), _untrusted() wraps content with random tokens and length bounds (OWASP MCP06 compliant).",
+    "Safe redirect following: _fetch() limits to 5 redirects and enforces same-origin policy, preventing SSRF to other sites.",
+    "Path traversal prevention: _path_value() percent-encodes path segments and rejects '', '.', '..' values.",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, SSRF-protected CIMD fetching, stateless signed tokens, and refresh token rotation.",
+    "All tools consistently use shared helper functions (no copy-paste logic per tool), well-factored and maintainable codebase."
   ],
-  "verdict_beta": "This is a well-crafted MCP server with a clean structure, solid OAuth 2.0 + PKCE security layer, and consistent error handling across all tools. The Wikipedia scraping approach using BeautifulSoup is functional and produces readable output. The main concern is a potential ContextVar propagation issue in the async SSE handler that could silently break token-based authentication for all tool calls. Additionally, slug inputs lack any validation, which is a minor but real attack surface. With these issues addressed, this server would be production-ready. Overall a strong beta output from mcp-forge."
+  "ameliorations_prioritaires": [
+    "The _request_token ContextVar is initialized and set in _AuthMiddleware but never read by any tool function — minor dead code that could be removed for clarity.",
+    "Tool descriptions could explicitly mention that content is retrieved from Wikipedia (an external, potentially untrusted source), though the _untrusted() wrapper already handles this programmatically.",
+    "Consider adding MCP tool annotations hints in docs about which tools are slug-based vs fixed-path, to help LLMs choose the right tool more efficiently."
+  ],
+  "verdict_beta": "High-quality MCP server generation. All security checks pass dynamically, the OAuth/PKCE implementation is complete and conformant, external content is properly sandboxed against prompt injection, and the tool coverage is complete. The code is well-structured with shared helpers and no critical defects. Ready for production use with appropriate environment configuration (MCP_SERVER_TOKEN, OAUTH_ALLOWED_REDIRECT_HOSTS).",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 59579,
+  "chars_evaluated": 59579,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 25562,
+    "output_tokens": 1648,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }

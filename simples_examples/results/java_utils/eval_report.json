@@ -1,44 +1,143 @@
 {
-  "score_global": 8.4,
-  "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 8.5,
-    "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 7.0
-  },
-  "points_forts": [
-    "Complete OAuth 2.0 Authorization Code + PKCE (S256) flow fully implemented with rate limiting, redirect URI whitelist, and secure token comparison via secrets.compare_digest",
-    "Java subprocess execution pattern is well-architected: isolated temp directory per call, cleanup via finally/shutil.rmtree, and correct separate-driver-file approach respecting Java's public class naming constraints",
-    "_java_literal() helper correctly handles all expected Java types including arrays, strings with escape sequences, booleans, and numeric values",
-    "Tool docstrings are clear and descriptive, providing useful context for LLMs about each utility function's purpose and parameters",
-    "Graceful error handling for javac/java unavailability, file not found, compilation errors, runtime errors, and timeouts",
-    "ContextVar-based per-task token isolation is correctly implemented for concurrent async safety",
-    "_TokenMiddleware correctly extracts Bearer token from both Authorization header and query string fallback"
-  ],
-  "bugs_critiques": [
+  "checklist_securite": [
     {
-      "description": "The Java driver is run with '-cp tmp_dir' but the compiled .class files are already in tmp_dir (since javac was run with cwd=tmp_dir). This should work correctly. However, on Windows with shell=True, the subprocess command list ['java', '-cp', tmp_dir, 'McpForgeDriver'] may not behave as expected — when shell=True on Windows, a list is joined naively. This is a minor portability concern but not a runtime crash on standard platforms.",
-      "ligne": 76,
-      "severite": "mineur"
+      "point": "all_mcp_routes_authenticated",
+      "statut": "ok",
+      "preuve": "test: POST /mcp without a token -> 401, with a wrong token -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "The run timeout for Java execution is only 10 seconds (timeout=10), while compilation uses 30 seconds. For complex computations (e.g. factorial of a large number in a naive implementation), 10 seconds may be insufficient, though this is an intentional design choice and not a crash.",
-      "ligne": 72,
-      "severite": "mineur"
+      "point": "token_header_only",
+      "statut": "ok",
+      "preuve": "test: POST /mcp?token=<right token> without a header -> 401 (expected 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
     },
     {
-      "description": "Returns from _run_java_driver are plain strings (including error messages in French mixed with tool docstrings in English) — inconsistent language across user-facing messages. Not a functional bug but may confuse end users.",
-      "ligne": null,
-      "severite": "mineur"
+      "point": "login_page_escaped",
+      "statut": "ok",
+      "preuve": "test: state, client_name and redirect_uri = '\"><script>alert(1)</script>' -> output escaped",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "origin_validated",
+      "statut": "ok",
+      "preuve": "test: Origin https://evil.example -> 403 (expected 403), server origin -> 200",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "no_token_passthrough",
+      "statut": "non_applicable",
+      "preuve": "codebase/CLI server: the tools call no target API",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "token_audience_and_expiry_checked",
+      "statut": "ok",
+      "preuve": "test: valid JWT -> 200; aud=other server -> 401; expired -> 401 (expected 401 and 401)",
+      "source": "test_dynamique",
+      "cap_eligible": false
+    },
+    {
+      "point": "literals_escaped_for_target_language",
+      "statut": "ok",
+      "preuve": "_java_escape() doubles backslashes, escapes quotes, newlines, control chars with octal escapes that are not unicode escapes; arrays use new type[]{...} syntax; _check_arg_size() bounds input."
+    },
+    {
+      "point": "no_shell",
+      "statut": "ok",
+      "preuve": "subprocess.run(_resolve_program([\"javac\", ...]), ...) and subprocess.run(_resolve_program([\"java\", ...]), ...) — no shell=True anywhere; _resolve_program resolves full path via shutil.which()"
+    },
+    {
+      "point": "no_option_injection",
+      "statut": "ok",
+      "preuve": "Arguments are passed as Java literals inside the driver source code, not as CLI arguments to javac/java. The argfile mechanism writes only fixed flags and paths, never user-supplied values."
     }
   ],
-  "ameliorations_prioritaires": [
-    "Add input validation for potentially dangerous values: e.g. very large integers passed to factorial or isPrime could cause the Java process to run indefinitely or consume excessive memory — consider adding a reasonable upper bound check before invoking the JVM",
-    "Standardize the language of error messages (currently a mix of French and English) for consistency across all user-facing output",
-    "Consider adding a sandbox/security flag when running the Java process (e.g. a SecurityManager or restricted classpath) to prevent malicious code injection through string arguments that might escape into the driver template — particularly relevant for the reverseString tool where arbitrary user strings are embedded directly into Java source code via _java_literal",
-    "The _java_literal function for strings escapes backslashes and double-quotes but does not handle newlines (\\n), carriage returns (\\r), or null bytes, which could break the generated Java source or cause unexpected behavior"
+  "bugs_critiques": [],
+  "justifications_par_critere": {
+    "structure": "The server is well-structured with a single compilation+run mechanism (_run_java_driver), clean helper factoring (_java_literal, _java_escape, _java_number, _java_object_type), shared infrastructure (warmup, rate limiting, auth middleware), and no competing mechanisms. All 4 tools follow the same pattern. Minor: `import threading` appears twice (top-level and after the warmup section), which is harmless.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). No operation is missing and no tool is a stub. Coverage is complete.",
+    "auth": "Full OAuth 2.0 + PKCE implementation: token read only from Authorization header (confirmed by tool fact), all MCP routes authenticated (confirmed), login page escaped (confirmed), origin validated (confirmed), token audience and expiry checked (confirmed), RFC 9728 metadata endpoint present. No passthrough applicable. Auth is excellent.",
+    "docs": "Every tool has a clear docstring describing purpose, parameters with descriptions, and return type (Java type as text). The server description is accurate. Prompts are well-described and reference existing tools. No destructive actions to flag.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str (String) for reverseString, numbers as list[float] (double[]) for sumList. Java literals are correctly generated (_java_literal with correct type tags). The source lists the String parameter type as 'untyped in the source' but the generated code uses String correctly.",
+    "robustness": "Java literals are properly escaped via _java_escape() with CWE-94 protections. No shell invocation. No option injection (user values go into Java source, not CLI args). Input bounded by _check_arg_size (10000 chars). The warmup runs 'java src' (single-file launch) which works on JDK 11+ but the class is named 'Main' in a file 'main.java' — minor portability concern on some JDK configurations but not a crash on JDK 11+. Timeouts are set. Overall robustness is high."
+  },
+  "scores_par_critere": {
+    "structure": 9.0,
+    "coverage": 10.0,
+    "auth": 10.0,
+    "docs": 9.0,
+    "fidelity": 9.5,
+    "robustness": 8.5
+  },
+  "score_global": 9.3,
+  "points_forts": [
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry validation, origin validation, and login page XSS protection — all confirmed by dynamic tests.",
+    "All 4 callable Java operations are exposed as working tools with correct parameter types and Java literal generation.",
+    "Robust Java literal escaping (_java_escape) correctly handles backslashes, unicode escape sequences, control characters, and enforces argument size limits (CWE-94).",
+    "Subprocess calls never use shell=True; programs are resolved to full paths via _resolve_program/_argfile mechanism prevents CLI option injection.",
+    "Well-factored codebase: single _run_java_driver mechanism, shared warmup, rate limiting, and auth middleware with no competing patterns.",
+    "Persistent class cache (_class_cache_dir) avoids recompiling the project on every tool call, with proper staleness checking.",
+    "MCP tool annotations are present on every tool and consistent with codebase tool semantics (readOnlyHint=False as per rule 22)."
   ],
-  "verdict_beta": "This MCP server is well-structured and demonstrates a thoughtful approach to executing Java methods via subprocess with proper isolation and cleanup. The OAuth/PKCE implementation is complete and secure. The main concerns are around input validation for edge cases (very large numbers, special characters in strings that could break Java source generation) and a potential code injection vector via unsanitized string arguments embedded directly into Java source. These are not blockers for beta use with trusted inputs, but should be addressed before exposing the server to untrusted users. Overall a solid beta-quality server."
+  "ameliorations_prioritaires": [
+    "The warmup uses 'java src' (single-file source-launch, JDK 11+) but the warmup class is named 'Main' in a file called 'main.java' — on some JDK 11+ configurations the class name must match the filename; consider using 'Main.java' or compiling with javac first.",
+    "Minor: 'import threading' appears twice in the file (at the top and again before the warmup section); deduplicate for cleanliness.",
+    "Consider adding a note in tool docstrings that methods requiring a live application runtime may return a Java exception message instead of a result (as documented in the server header comment but not in individual tool docs)."
+  ],
+  "verdict_beta": "Excellent server. All 4 Java utility operations are correctly exposed with proper type mapping and safe literal generation. The OAuth 2.0 + PKCE security layer passes all dynamic tests. Only trivial cosmetic issues were found. Ready for production use with a JDK 11+ environment.",
+  "verifications": {
+    "compile": {
+      "ok": true,
+      "error": ""
+    },
+    "undefined_names": [],
+    "import": {
+      "ok": true,
+      "kind": "",
+      "error": ""
+    },
+    "bugs_contredits": 0
+  },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on codebase tools is correct per rule 22, so no bug there. The warmup process attempts to run 'java main.java' (not 'javac' + 'java'), which may not work as source-launch on all JDK versions (JDK 11+ supports single-file source launch, but the file is named 'main.java' with a class named 'Main' — this is acceptable). No critical bugs found.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
+  "defauts_hors_note": {
+    "source": 0,
+    "utilisateur": 0
+  },
+  "affirmations_spec_non_verifiees": 0,
+  "scores_bruts": {
+    "score_global": 9.3,
+    "scores_par_critere": {
+      "structure": 9.0,
+      "coverage": 10.0,
+      "auth": 10.0,
+      "docs": 9.0,
+      "fidelity": 9.5,
+      "robustness": 8.5
+    }
+  },
+  "evaluator": {
+    "provider": "Anthropic",
+    "model": "claude-sonnet-4-6"
+  },
+  "chars_total": 73923,
+  "chars_evaluated": 73923,
+  "tools_omitted": 0,
+  "usage": {
+    "input_tokens": 29359,
+    "output_tokens": 2062,
+    "stop_reason": "tool_use",
+    "max_tokens": 4000
+  }
 }
