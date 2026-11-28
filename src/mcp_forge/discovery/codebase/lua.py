@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from mcp_forge.discovery.list_hints import apply_list_hints, body_after
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -42,7 +43,8 @@ class LuaParser:
         relative_path = str(path.relative_to(root))
         seen: set[str] = set()
 
-        for m in _FUNC_RE.finditer(source):
+        matches = list(_FUNC_RE.finditer(source))
+        for index, m in enumerate(matches):
             comment = (m.group(1) or "").strip()
             raw_name = m.group(2).strip()
             raw_params = m.group(3).strip()
@@ -56,10 +58,12 @@ class LuaParser:
                 continue
             seen.add(name)
 
+            params = _parse_params(raw_params)
+            apply_list_hints("lua", params, raw_params, body_after(source, matches, index))
             tools.append(DiscoveredTool(
                 name=name,
                 description=comment or raw_name,
-                parameters=_parse_params(raw_params),
+                parameters=params,
                 tags=["codebase", relative_path],
                 metadata={
                     "file": relative_path,

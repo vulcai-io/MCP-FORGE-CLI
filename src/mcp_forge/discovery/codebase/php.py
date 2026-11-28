@@ -16,6 +16,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -138,10 +139,16 @@ def _build_tool(
     seen.add(slug)
 
     description = _extract_phpdoc(source, m.start()) or f"function {func_name}(...)"
+    parameters = _parse_params(raw_params)
+    # Type des éléments d'un `array` donné par le PHPDoc (`@param float[] $numbers`, 2026-11-27)
+    doc_items = _phpdoc_array_items(source, m.start())
+    for param in parameters:
+        if param.type == ParameterType.ARRAY and param.name in doc_items:
+            param.items_type = doc_items[param.name]
     return DiscoveredTool(
         name=slug,
         description=description,
-        parameters=_parse_params(raw_params),
+        parameters=parameters,
         tags=["codebase", relative_path],
         metadata={
             "file": relative_path,
@@ -183,6 +190,26 @@ def _extract_phpdoc(source: str, pos: int) -> str:
     return text[:200]
 
 
+_DOC_ITEMS = {"int": ParameterType.INTEGER, "float": ParameterType.NUMBER, "string": ParameterType.STRING,
+              "bool": ParameterType.BOOLEAN}
+_DOC_ARRAY_PARAM_RE = re.compile(r"@param\s+(?:(int|float|string|bool)\[\]|(?:array|list)<(int|float|string|bool)>)"
+                                 r"\s+&?(?:\.\.\.)?\$(\w+)")
+
+
+def _phpdoc_array_items(source: str, pos: int) -> dict[str, ParameterType]:
+    """{paramètre (nom normalisé): type des éléments} des `@param T[] $x` / `array<T> $x` du
+    PHPDoc qui précède la déclaration (types simples seulement)."""
+    preceding = source[max(0, pos - 800):pos]
+    matches = list(_PHPDOC_RE.finditer(preceding))
+    if not matches or re.search(r"[;{}]", preceding[matches[-1].end():]):
+        return {}
+    out: dict[str, ParameterType] = {}
+    for m in _DOC_ARRAY_PARAM_RE.finditer(matches[-1].group(1)):
+        slug = _SLUG_RE.sub("_", m.group(3).lower()).strip("_")
+        out[slug + "_" if slug in _RESERVED else slug] = _DOC_ITEMS[m.group(1) or m.group(2)]
+    return out
+
+
 def _parse_params(raw: str) -> list[ToolParameter]:
     """Parse les paramètres PHP : `Type $name`, `?Type $name = default`."""
     if not raw.strip():
@@ -211,12 +238,17 @@ def _parse_single_param(part: str) -> ToolParameter | None:
     php_type = " ".join(t for t in tokens if not t.startswith("$")).lstrip("?")
     base = php_type.split("|")[0].split("\\")[-1].strip()
     py_type = _PHP_TYPE_MAP.get(base, ParameterType.STRING)
+    # `array` et `?array` (2026-11-27 : lus comme une chaîne) ; les autres formes gardent la
+    # règle d'avant (mcp_forge/array_types.py)
+    if array_shape("php", php_type):
+        py_type = ParameterType.ARRAY
 
     slug = _SLUG_RE.sub("_", param_name.lower()).strip("_") or "param"
     if slug in _RESERVED:
         slug = slug + "_"
 
-    return ToolParameter(name=slug, type=py_type, description=php_type or "mixed", required=True)
+    return ToolParameter(name=slug, type=py_type, description=php_type or "mixed", required=True,
+                         declared_type=php_type or "")
 
 
 def _split_params(raw: str) -> list[str]:

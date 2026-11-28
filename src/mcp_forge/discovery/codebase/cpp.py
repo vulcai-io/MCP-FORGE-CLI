@@ -317,6 +317,7 @@ def _parse_params(raw: str) -> tuple[list[ToolParameter], list[dict]]:
                 type=py_type,
                 items_type=items_type,
                 description=c_type_raw,
+                declared_type=c_type_raw,
                 required=True,
             ))
     return input_params, full_params

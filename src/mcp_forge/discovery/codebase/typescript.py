@@ -17,6 +17,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -232,7 +233,9 @@ def _parse_params(raw: str) -> list[ToolParameter]:
             param_name = part.rstrip("?").strip()
             ts_type = "string"
 
-        # Retire les ... (rest params)
+        # Retire les ... (rest params) ; un paramètre « reste » s'appelle en étalant ses valeurs :
+        # il garde la règle d'avant (le `...` du type déclaré ne correspond à aucune forme connue)
+        is_rest = param_name.startswith("...")
         param_name = param_name.lstrip(".")
         if not param_name or param_name == "this":
             continue
@@ -245,11 +248,20 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         base_type = re.sub(r"<[^>]*>", "", ts_type).replace("[]", "").replace("?", "").strip()
         base_type = base_type.split("|")[0].strip()  # union >> premier type
         py_type = _TS_TYPE_MAP.get(base_type, ParameterType.STRING)
+        declared = ("..." if is_rest else "") + ts_type
+        # Tableau d'éléments simples (`number[]`, `Array<string>`, 2026-11-27 : `number[]` était
+        # lu comme un nombre) ; les autres formes gardent la règle d'avant
+        shape = array_shape("typescript", declared)
+        items_type = None
+        if shape:
+            py_type, items_type = ParameterType.ARRAY, shape.items_type
 
         params.append(ToolParameter(
             name=slug,
             type=py_type,
+            items_type=items_type,
             description=ts_type,
+            declared_type=declared,
             required=not optional,
         ))
 

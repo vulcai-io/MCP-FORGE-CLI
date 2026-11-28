@@ -18,6 +18,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -219,11 +220,19 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         base = re.sub(r"Option\[([^\]]+)\]", r"\1", scala_type)
         base = re.sub(r"<[^>]*>|\[[^\]]*\]", "", base).strip()
         py_type = _SCALA_TYPE_MAP.get(base, ParameterType.STRING)
+        # Tableau d'éléments simples (2026-11-27 : lu comme une chaîne) ; les autres formes
+        # gardent la règle d'avant (mcp_forge/array_types.py)
+        shape = array_shape("scala", scala_type)
+        items_type = None
+        if shape:
+            py_type, items_type = ParameterType.ARRAY, shape.items_type
 
         params.append(ToolParameter(
             name=slug,
             type=py_type,
+            items_type=items_type,
             description=scala_type,
+            declared_type=scala_type,
             required=not optional,
         ))
 

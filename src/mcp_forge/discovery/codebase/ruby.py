@@ -16,6 +16,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.discovery.list_hints import apply_list_hints, body_after
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -71,7 +72,8 @@ class RubyParser:
         tools: list[DiscoveredTool] = []
         seen: set[str] = set()
 
-        for m in _METHOD_RE.finditer(cleaned):
+        matches = list(_METHOD_RE.finditer(cleaned))
+        for index, m in enumerate(matches):
             # Ignore les méthodes après private/protected (sauf self.)
             if private_pos and m.start() > private_pos and not m.group(1):
                 continue
@@ -93,6 +95,7 @@ class RubyParser:
 
             description = _extract_rdoc(source, m.start()) or f"def {func_name}(...)"
             params = _parse_params(raw_params)
+            apply_list_hints("ruby", params, raw_params, body_after(cleaned, matches, index))
 
             tools.append(DiscoveredTool(
                 name=slug,

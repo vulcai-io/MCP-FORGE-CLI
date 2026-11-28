@@ -17,6 +17,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -227,12 +228,20 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         # Type de base (sans génériques ni nullable)
         base = re.sub(r"<[^>]*>", "", kt_type).strip()
         py_type = _KT_TYPE_MAP.get(base, ParameterType.STRING)
+        # Tableau d'éléments simples (2026-11-27 : lu comme une chaîne) ; les autres formes
+        # gardent la règle d'avant (mcp_forge/array_types.py)
+        shape = array_shape("kotlin", kt_type)
+        items_type = None
+        if shape:
+            py_type, items_type = ParameterType.ARRAY, shape.items_type
 
         optional = kt_type.endswith("?")
         params.append(ToolParameter(
             name=slug,
             type=py_type,
+            items_type=items_type,
             description=kt_type,
+            declared_type=kt_type,
             required=not optional,
         ))
 

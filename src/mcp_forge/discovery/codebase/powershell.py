@@ -223,6 +223,7 @@ def _parse_single_ps_param(part: str) -> ToolParameter | None:
         type=param_type,
         items_type=items_type,
         description=f"[{ps_type}]",
+        declared_type=f"[{ps_type}]",
         required=mandatory or not has_default,
     )
 

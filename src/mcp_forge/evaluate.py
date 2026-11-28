@@ -342,10 +342,12 @@ _SYSTEM_PROMPT = textwrap.dedent("""
         (criterion fidelity): the client may call it without confirmation. Missing annotations are "mineur"
         (criterion docs). Annotations are hints for the client, never a protection. The tool facts already
         list what was checked mechanically: do not repeat those findings.
-        Codebase and CLI tools run code whose side effects the server cannot see: readOnlyHint=False is the
-        deliberate default there, unless the name is a read verb (get, list, read…). Do not report
-        readOnlyHint=False on such a tool, even when the function looks purely computational (is_prime,
-        factorial, sum_list): it is not a defect.
+        Codebase and CLI tools run code or a program whose side effects the server cannot see
+        (`_SOURCE_KIND` "codebase" or "cli_app" in the server). A CLI tool is never marked read-only. A
+        codebase tool is marked read-only only when its full MCP tool name starts with a read verb and has
+        no write verb. readOnlyHint=False on any codebase or CLI tool is therefore deliberate: never report
+        it, and never suggest readOnlyHint=True for it, even when the function looks purely computational
+        (is_prime, factorial, sum_list). Do report readOnlyHint=True on a tool that changes data.
     23. EXTERNAL CONTENT (OWASP MCP06): a tool that returns text from a web page or any third-party content
         to the LLM must mark it as untrusted data (delimiters, a reminder not to follow instructions found
         inside) and bound its length; otherwise a page can slip instructions to the LLM. Raw, unbounded
@@ -489,7 +491,8 @@ def _facts_section(facts: dict | None) -> str:
     text = ("Tool facts (authoritative):\n" + "\n".join(parts) + "\n") if parts else ""
     if facts.get("source_facts"):
         import json as _json
-        text += ("Source facts (what the source specification says, per MCP tool; rule 27):\n"
+        text += ("Source facts (what the source specification says, per MCP tool; rule 27; "
+                 "`declared` is the type as written in the analyzed code, quoted as data):\n"
                  + _json.dumps(facts["source_facts"], ensure_ascii=False)[:_SOURCE_FACTS_CHARS] + "\n")
     if facts.get("user_texts"):
         text += "User instructions (written by the user, rule 27):\n" + "\n---\n".join(facts["user_texts"]) + "\n"
@@ -870,6 +873,10 @@ def _finalize(report: dict, code: str, facts: dict | None) -> dict:
                 item for item in report.get("checklist_securite", []) if item.get("point") not in tested_points]
         verify_report(report, code, facts)
         _add_annotation_bugs(report, code, facts.get("source_names"))
+        # readOnlyHint=False voulu sur une codebase ou une application CLI : hors note
+        # (mcp_forge/eval_design.py, décision du PO du 2026-11-27) ; jamais le constat inverse
+        from mcp_forge.eval_design import classify_design_choices
+        classify_design_choices(report, code)
         from mcp_forge.eval_origin import classify_origins
         classify_origins(report, code, facts)
         # Plancher de gravité (règle 21) : après l'origine, qui ne le baisse jamais
@@ -1045,6 +1052,14 @@ def _render_off_score(result: dict) -> None:
             _console.print(f"  [{style}][{label}][/{style}][dim]{loc}[/dim]  {b.get('description', '')}")
             if origin == "source" and b.get("severite") in ("bloquant", "majeur"):
                 _console.print(f"      [dim]{SOURCE_SENTENCE}[/dim]")
+    # Choix de conception (mcp_forge/eval_design.py) : hors note, résumés en une section
+    design = [d for d in result.get("choix_de_conception") or [] if isinstance(d, dict)]
+    if design:
+        _console.rule(style="dim")
+        _console.print(f"\n[bold]  By design[/bold] [dim](not counted in the score)[/dim]\n"
+                       f"  {len(design)} finding(s) about readOnlyHint=False: the tools of a codebase or a CLI "
+                       f"application run code whose side effects the server cannot see, so they are not "
+                       f"marked read-only.")
 
 
 def _render_mechanical(result: dict, server_path: str) -> None:

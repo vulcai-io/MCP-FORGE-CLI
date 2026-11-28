@@ -151,6 +151,12 @@ _MAX_RESPONSE_DESCRIPTION = 2_000
 _MAX_TAGS = 20
 
 
+DECLARED_TYPE_MAX = 100
+# Caractères d'un type déclaré (`[]float64`, `List<Double>`, `Vector{Float64}`, `&[f64]`,
+# `[f64; 3]`, `...int`) : ni guillemet, ni barre oblique inverse, ni retour à la ligne
+DECLARED_TYPE_RE = re.compile(rf"[A-Za-z0-9_ \[\]<>{{}}(),.:;&*?|-]{{1,{DECLARED_TYPE_MAX}}}")
+
+
 class ToolParameterPayload(BaseModel):
     name: str                     = Field(max_length=200)
     type: ParameterType           = ParameterType.STRING
@@ -165,6 +171,19 @@ class ToolParameterPayload(BaseModel):
     # serveur avec un param_in vide et devine la mauvaise forme de requête
     # (params= vs json= vs data=, header vs query) pour chaque paramètre.
     param_in: str                 = Field(default="", max_length=20)
+    # Type tel qu'écrit dans le code analysé (codebase, CLI 0.4.7+) : texte NON FIABLE, jamais
+    # recopié dans le code généré (le générateur le compare à des formes connues par langage,
+    # mcp_forge/generation/list_literals.py) ; cité comme donnée dans les faits de l'évaluateur
+    declared_type: str            = Field(default="", max_length=DECLARED_TYPE_MAX)
+    # Codebase sans type : paramètre utilisé comme une liste dans le corps de sa fonction (0.4.7)
+    type_from_body: bool          = False
+
+    @field_validator("declared_type")
+    @classmethod
+    def _declared_type_chars(cls, value: str) -> str:
+        if value and not DECLARED_TYPE_RE.fullmatch(value):
+            raise ValueError("declared_type: only letters, digits, spaces and []<>{}(),.:;&*?|_- are allowed")
+        return value
 
 
 class DiscoveredToolPayload(BaseModel):
@@ -343,7 +362,16 @@ def _sanitize_parameter(p: ToolParameter) -> ToolParameterPayload:
         enum_values=p.enum_values if len(p.enum_values) <= _MAX_ENUM_VALUES else [],
         items_type=p.items_type,
         param_in=p.param_in,
+        # Côté CLI : un type déclaré hors des caractères permis n'est pas envoyé (la génération
+        # continue, avec le comportement d'avant 0.4.7 pour ce paramètre)
+        declared_type=_declared_type_or_empty(p.declared_type),
+        type_from_body=bool(p.type_from_body),
     )
+
+
+def _declared_type_or_empty(value: str) -> str:
+    value = (value or "").strip()
+    return value if value and DECLARED_TYPE_RE.fullmatch(value) else ""
 
 
 def _sanitize_tool(

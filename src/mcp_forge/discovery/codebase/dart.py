@@ -19,6 +19,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -267,11 +268,20 @@ def _parse_single_param(part: str, required: bool) -> ToolParameter | None:
 
     base = re.sub(r"<[^>]*>|\?", "", dart_type).strip()
     py_type = _DART_TYPE_MAP.get(base, ParameterType.STRING)
+    declared = re.sub(r"^(?:required|final|covariant)\s+", "", full_type).strip()
+    # Tableau d'éléments simples (2026-11-27 : lu comme une chaîne) ; les autres formes
+    # gardent la règle d'avant (mcp_forge/array_types.py)
+    shape = array_shape("dart", declared)
+    items_type = None
+    if shape:
+        py_type, items_type = ParameterType.ARRAY, shape.items_type
 
     return ToolParameter(
         name=slug,
         type=py_type,
+        items_type=items_type,
         description=full_type,
+        declared_type=declared,
         required=required and not nullable,
     )
 

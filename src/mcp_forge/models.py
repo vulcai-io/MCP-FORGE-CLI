@@ -67,6 +67,12 @@ class ToolParameter(BaseModel):
     items_type: ParameterType | None = None  # pour les arrays
     param_in: str = ""  # "query" | "header" | "path" | "body" — vide si inconnu
     format: str = ""  # format de la spec (date-time, int64, uuid…) — vide si absent
+    # Type tel qu'écrit dans le code analysé (codebase, 0.4.7) : texte NON FIABLE. Le générateur
+    # ne le recopie jamais dans le code du serveur (formes connues seulement, list_literals.py)
+    declared_type: str = ""
+    # Codebase sans type : paramètre utilisé comme une liste dans le corps de sa fonction (0.4.7,
+    # discovery/codebase/list_hints.py) ; fait de l'évaluateur « untyped in the source, used as a list »
+    type_from_body: bool = False
 
 
 class DiscoveredTool(BaseModel):
@@ -145,6 +151,10 @@ class ForgeConfig(BaseModel):
     exclude_tags: list[str] = Field(default_factory=list)
     include_paths: list[str] = Field(default_factory=list)
     exclude_paths: list[str] = Field(default_factory=list)
+    # Filtre des sous-commandes d'une application CLI (0.4.8), voir
+    # mcp_forge/discovery/cli_filter.py
+    include_commands: list[str] = Field(default_factory=list)
+    exclude_commands: list[str] = Field(default_factory=list)
     # Aucun outputSchema dans les tools générés (liste des tools plus courte)
     no_output_schema: bool = False
     # Option C : textes de la source qui contiennent une formule d'injection

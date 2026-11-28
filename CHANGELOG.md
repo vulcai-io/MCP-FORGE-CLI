@@ -11,6 +11,161 @@ Changes to the public MCP server are tracked in the
 
 ---
 
+## [0.4.8] - 2026-11-28
+
+CLI servers no longer offer commands that run another program, and you can choose the
+subcommands they expose (`--include-commands`, `--exclude-commands`). Path parameters stay in
+their URL segment, no CLI tool is marked read-only any more, and codebase servers no longer fail
+their first call on a fresh machine when the language is slow to start. The API applies these
+fixes to every CLI version. CLI 0.4.8 adds the subcommand filter and brings the evaluation rule to
+`mcp-forge evaluate`.
+
+### Security — read-only hints of CLI applications
+
+- A tool generated from a CLI application is never marked read-only (`readOnlyHint`). Before,
+  the hint came from the subcommand's name, and `git fetch`, which writes in `.git`, was marked
+  read-only: a client may call such a tool without asking for confirmation. The server cannot
+  see what a program does, so no CLI tool is marked read-only now. Codebase tools are unchanged.
+- `rm`, `rmdir`, `unlink`, `prune` and `clean` now mark a CLI tool as destructive
+  (`destructiveHint`); before, `git rm` was not.
+- With `MCP_READ_ONLY=1`, a CLI application's server therefore exposes no tool. It now says so
+  at startup, with why and how to use its tools: without `MCP_READ_ONLY`, through a client that
+  asks for confirmation before each call. Any server left with no tool by this mode says the
+  same.
+
+### Security — CLI commands that run another program
+
+- A server generated from a CLI application gave the client the execution of any program. With
+  the git server: `git bisect` (its positional arguments are free words, so `start`, then
+  `run <program>`), `git rebase --exec`, `--upload-pack`, `--receive-pack`, and
+  `git clone --template` (a cloned repository provides a `hooks/` folder, a second clone installs
+  it and its hook runs).
+- The generator now leaves out the options whose long name runs another program or sets hooks,
+  a configuration or the repository folder (`--exec`, `--upload-pack`, `--receive-pack`,
+  `--template`, `--config`, `--separate-git-dir`, `--editor`, `--pager`, `--ssh-command`…), and
+  the whole command when one of its forms takes a program to run as an argument
+  (`git bisect run <cmd>`, `docker run IMAGE COMMAND`). The server's USAGE lists what was left
+  out, with the reason.
+- **This is a list of names, not a complete one.** An option with only a short form, or a
+  program that runs a command under another name, through its configuration or its hooks, is not
+  recognised. The program's configuration and hooks in the working folder still apply (for git:
+  `.git/config`, `.git/hooks`). Run a CLI server in a container or a throwaway folder, with a
+  restricted account.
+
+### Added — choose the subcommands of a CLI application
+
+- `mcp-forge run <program> --include-commands status,log,diff` generates only these
+  subcommands; `--exclude-commands push,pull` leaves some out. An exclusion always wins. A
+  nested subcommand is named `remote_add` (or `"remote add"`), and `remote` stands for it and
+  its own. Same keys in `mcp-forge.yaml`: `include_commands`, `exclude_commands`.
+- The filter applies during the discovery, before the help of each subcommand is read: a
+  subcommand left out is never run. A name that matches no subcommand is reported. The
+  subcommands left out are counted in the coverage, and the server's USAGE says so.
+- Exposing only the subcommands you need is safer than the list of names left out above, which
+  is not complete. `--include-commands` never brings back a command left out for safety.
+
+### Security — path parameters
+
+- Servers generated from an OpenAPI spec or a website put a path parameter in the URL as given:
+  `petId="../store/inventory"` called `/store/inventory`, with the server's credentials and the
+  tool's HTTP method; `a/b` added a segment, `x?y=1` a query string. The host never changed.
+- Each value is now percent-encoded as one URL segment (`/` becomes `%2F`, as the OpenAPI
+  `simple` style requires), and `""`, `.` and `..` are refused without any request. The
+  refinement of a tool cited by the evaluation can no longer change how its URL is built.
+- Limit: an API that expects a `/` as is inside a parameter, such as GitHub
+  `contents/{path}`, now receives `%2F`.
+- Regenerate OpenAPI, website and CLI servers to get these fixes.
+
+### Evaluation
+
+- The evaluation no longer counts `readOnlyHint=False` on a codebase or CLI tool as a defect.
+  This choice of the generator was still reported on 8 of 12 codebase servers, though the
+  evaluator was told it is deliberate. Such findings are now set apart as design choices, off
+  the score, and stay in the report. A finding that a tool marked read-only changes data is
+  always counted, by the hosted evaluation and by `mcp-forge evaluate`.
+- On the dashboard and the generations page, these findings appear under the score in a
+  "By design (not counted)" section, with the reason they do not count.
+
+### Fixed — first call of slow languages
+
+- Servers generated from a Kotlin, Scala, C#, Dart, TypeScript, Groovy, Swift, Java or Julia
+  codebase run a minimal program once at startup, in the background, as Go and Rust servers
+  already did. The first call waits for it, then applies its normal timeout. Before, the first
+  call could go past its timeout while the JVM, the compiler or the runtime loaded (a Kotlin
+  call went past its 20 s in CI). If the warm-up fails, no call is blocked, and a call past its
+  timeout says why.
+- The warm-up absorbs the cold start only: a Kotlin call still takes about 5 s, as `kotlin`
+  compiles the script at each call.
+- Groovy calls have 30 s, as Java (before, 10 s). A Julia call past its 30 s now returns an
+  error message instead of an exception.
+
+### Security — TypeScript servers
+
+- TypeScript servers ran `npx --yes tsx`, which installed the latest `tsx` published at the
+  first call. They now run fixed versions: `tsx` 4.23.15 and its only dependency `esbuild`
+  0.28.2, checked against the registry signatures and provenance attestations. Still not fixed:
+  `fsevents`, an optional dependency of `tsx` installed on macOS only.
+
+---
+
+## [0.4.7] - 2026-11-27
+
+Codebase tools that take a list of numbers, strings or booleans can now receive one. CLI 0.4.6
+keeps working with the API.
+
+### Fixed — array parameters of a codebase
+
+- Go `[]float64` and TypeScript `number[]` were read as a single number, and Rust `&[f64]`,
+  Kotlin `List<Double>`, Dart, Groovy, Scala, Julia and PHP arrays as a string: the generated
+  tool could not receive the list. On the parser bench, none of the declared arrays was read as
+  an array in these languages.
+- An array of simple items (numbers, strings, booleans) is now an array, with the type of its
+  items: `[]T` and `...T` (Go), `T[]` and `Array<T>` (TypeScript), `&[T]` and `Vec<T>` (Rust),
+  `List<T>` (Dart, Groovy, Kotlin), `List[T]` and `Seq[T]` (Scala), `Vector{T}` (Julia), `array`
+  (PHP, with the item type of the PHPDoc when it gives one). On the bench, every array of simple
+  items found in these languages is now read as an array.
+- For these forms, the list is written as the function declares it: `[]int{…}`,
+  `listOf<Double>(…)`, `Float64[…]`, `vec![…]`, `new int[] {…}`. Before, Go always wrote
+  `[]float64{…}` and C# `new double[] {…}`, so a list of integers or strings did not compile.
+  An item of the wrong type gives a clear error, and the program is not run.
+- An untyped parameter (JavaScript, Lua, Ruby, Elixir) that its function's body uses as a list
+  (`numbers.reduce(…)`, `ipairs(numbers)`, `numbers.each`, `Enum.sum(numbers)`) is now an
+  array, without any LLM call. A parameter whose type the body tests, or that it uses as a
+  dictionary, is left as it was.
+- Not covered yet, and unchanged: arrays of objects, nested or generic arrays, `ByteArray` and
+  `byte[]`, TypeScript rest parameters (`...values: T[]`), Kotlin and Scala `Float`, C# `float`
+  and `decimal`.
+
+### Fixed — the evaluator
+
+- The facts the evaluator checks a server against now carry the type as written in the code
+  (`[]float64`). Before, a defect of the parser could pass for the source's own, and was then
+  not counted (go_utils, 2026-11-27).
+
+### Fixed — generated servers
+
+- C# servers run the call with the invariant culture and write the result with it: `3.5`, never
+  `3,5` on a system in French.
+
+### Fixed — CLI applications
+
+- A program given by its Windows path (`C:\Tools\convert.exe`) keeps its backslashes.
+
+### Security
+
+- The type as written in the analyzed code is untrusted text. The CLI sends it only when it is
+  made of the characters of a type; the API refuses anything else, before any generation. The
+  generator never copies it into the server: it compares it with a closed list of known forms
+  and writes the literal itself.
+
+### Hosted service (no CLI update needed)
+
+- The C# invariant culture applies to every C# server generated through the API. The list
+  literals and the declared types in the evaluator facts need CLI 0.4.7, which sends the
+  declared types.
+
+---
+
 ## [0.4.6] - 2026-11-27
 
 ### Fixed — CLI applications with more than 50 options

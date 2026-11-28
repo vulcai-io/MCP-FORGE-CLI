@@ -263,6 +263,7 @@ def _parse_params(raw: str) -> list[ToolParameter]:
             type=py_type,
             items_type=items_type,
             description=swift_type,
+            declared_type=swift_type,
             required=not optional,
         ))
 

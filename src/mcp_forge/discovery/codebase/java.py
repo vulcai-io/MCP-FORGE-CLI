@@ -303,6 +303,7 @@ def _parse_params(raw: str) -> list[ToolParameter]:
             type=py_type,
             items_type=items_type,
             description=java_type,
+            declared_type=java_type,
             required=True,
         ))
     return params

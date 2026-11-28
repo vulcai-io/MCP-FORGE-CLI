@@ -163,6 +163,8 @@ class PythonParser:
                 description=doc_params.get(arg.arg, ""),
                 required=required,
                 default=default,
+                # Annotation telle qu'écrite (texte non fiable, voir models.ToolParameter)
+                declared_type=ast.unparse(arg.annotation)[:200] if arg.annotation else "",
             ))
 
         if args.vararg:

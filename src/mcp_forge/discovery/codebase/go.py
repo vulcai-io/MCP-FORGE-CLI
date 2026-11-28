@@ -15,6 +15,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -182,11 +183,13 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         if len(tokens) == 1:
             go_type = tokens[0]
             slug = "param"
-            py_type = _resolve_type(go_type)
+            py_type, items_type = _resolve_param_type(go_type, is_variadic)
             params.append(ToolParameter(
                 name=slug if slug not in _RESERVED else slug + "_",
                 type=py_type,
+                items_type=items_type,
                 description=go_type + ("..." if is_variadic else ""),
+                declared_type=("..." if is_variadic else "") + go_type,
                 required=not is_variadic,
             ))
             continue
@@ -198,7 +201,7 @@ def _parse_params(raw: str) -> list[ToolParameter]:
 
         # Si le premier token ressemble à un type (commence par *, [, majuscule pour types complexes)
         # et qu'il n'y a qu'un token avant le type >> c'est (name type)
-        py_type = _resolve_type(go_type)
+        py_type, items_type = _resolve_param_type(go_type, is_variadic)
 
         for name in names:
             name = name.rstrip(",")
@@ -210,11 +213,23 @@ def _parse_params(raw: str) -> list[ToolParameter]:
             params.append(ToolParameter(
                 name=slug,
                 type=py_type,
+                items_type=items_type,
                 description=go_type + ("..." if is_variadic else ""),
+                declared_type=("..." if is_variadic else "") + go_type,
                 required=not is_variadic,
             ))
 
     return params
+
+
+def _resolve_param_type(go_type: str, is_variadic: bool) -> tuple[ParameterType, ParameterType | None]:
+    """(type, type des éléments). Un tableau d'éléments simples (`[]float64`, `[]string`,
+    `...int`) est un tableau (2026-11-27 : `[]float64` était lu comme un nombre, et le tool
+    généré attendait un seul nombre) ; les autres formes gardent la règle d'avant."""
+    shape = array_shape("go", ("..." if is_variadic else "") + go_type)
+    if shape:
+        return ParameterType.ARRAY, shape.items_type
+    return _resolve_type(go_type), None
 
 
 def _resolve_type(go_type: str) -> ParameterType:

@@ -11,13 +11,21 @@ Stratégie :
 from __future__ import annotations
 
 import keyword
+import os
 import re
 import shlex
 import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from mcp_forge.console import EngineConsole
-from mcp_forge.discovery.limits import MAX_TOOL_PARAMETERS, group_options
+from mcp_forge.discovery.cli_filter import CommandFilter
+from mcp_forge.discovery.limits import (
+    EXCLUDED_BY_FILTER,
+    EXCLUDED_TOO_MANY_PARAMETERS,
+    MAX_TOOL_PARAMETERS,
+    group_options,
+)
 from mcp_forge.models import (
     AuthScheme,
     AuthType,
@@ -100,10 +108,27 @@ class _CLICommand:
     options: list[ToolParameter] = field(default_factory=list)
 
 
+_WINDOWS = os.name == "nt"
+
+
+def split_command(source: str, windows: bool | None = None) -> list[str]:
+    """Words of the command given to `mcp-forge run` (2026-11-27). POSIX shlex drops the
+    backslashes of a Windows path (`C:\\Tools\\convert.exe` became `C:Toolsconvert.exe`): on
+    Windows the command is split without POSIX rules, and the quotes around a word are removed.
+    An existing file is a single word, even with spaces in its path."""
+    windows = _WINDOWS if windows is None else windows
+    if Path(source).is_file():
+        return [source]
+    if not windows:
+        return shlex.split(source)
+    words = shlex.split(source, posix=False)
+    return [w[1:-1] if len(w) >= 2 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
+
+
 class CLIAppDiscovery:
     def __init__(self, config: ForgeConfig):
         self.config = config
-        self.cmd_parts = shlex.split(config.source)
+        self.cmd_parts = split_command(config.source)
 
     def discover(self) -> DiscoveryResult:
         console.print("[bold]>> Analyzing the CLI application...[/bold]")
@@ -119,9 +144,17 @@ class CLIAppDiscovery:
         console.print(f"[dim]  {len(subcommands)} subcommand(s) detected[/dim]")
 
         tools: list[DiscoveredTool] = []
+        # --include-commands / --exclude-commands (CLI 0.4.8, mcp_forge/discovery/cli_filter.py)
+        command_filter = CommandFilter(getattr(self.config, "include_commands", None),
+                                       getattr(self.config, "exclude_commands", None))
+        filtered_out = 0
 
         if subcommands:
             for sub_name, sub_desc in subcommands:
+                sub_key = self._normalize_name(sub_name)
+                if not command_filter.explore(sub_key):
+                    filtered_out += 1
+                    continue
                 cmd_args = self.cmd_parts + [sub_name]
                 sub_help = self._run_help(cmd_args)
                 _, detailed_desc = self._parse_header(sub_help or "")
@@ -131,6 +164,9 @@ class CLIAppDiscovery:
                 if sub_help and _MAX_DEPTH >= 2:
                     nested = self._detect_subcommands(sub_help)
                     for nested_name, nested_desc in nested:
+                        if not command_filter.keeps(self._normalize_name(f"{sub_name}_{nested_name}"), sub_key):
+                            filtered_out += 1
+                            continue
                         nested_args = cmd_args + [nested_name]
                         nested_help = self._run_help(nested_args)
                         _, nested_detailed = self._parse_header(nested_help or "")
@@ -143,6 +179,9 @@ class CLIAppDiscovery:
                             param_flags=nested_flags,
                         ))
 
+                if not command_filter.keeps(sub_key):
+                    filtered_out += 1
+                    continue
                 tools.append(self._build_tool(
                     name=sub_name,
                     cmd_args=cmd_args,
@@ -152,6 +191,9 @@ class CLIAppDiscovery:
                 ))
         else:
             # Pas de sous-commandes : la commande entière est un tool
+            if command_filter.active:
+                console.print("[yellow]  ⚠ --include-commands / --exclude-commands ignored: this program has "
+                              "no subcommand[/yellow]")
             options, flags = self._parse_options(root_help)
             tools.append(self._build_tool(
                 name=self._normalize_name(title),
@@ -160,6 +202,13 @@ class CLIAppDiscovery:
                 options=options,
                 param_flags=flags,
             ))
+        if subcommands:
+            for name in command_filter.unmatched():
+                console.print(f"[yellow]  ⚠ --include-commands / --exclude-commands: no subcommand named "
+                              f"\"{name}\"[/yellow]")
+            if filtered_out:
+                console.print(f"[dim]  {filtered_out} subcommand(s) left out by --include-commands / "
+                              "--exclude-commands[/dim]")
 
         # Au-delà de MAX_TOOL_PARAMETERS options (`git log` : 68 à la régénération du
         # 2026-11-26), les facultatives vont dans un objet `options`, comme pour OpenAPI ; un
@@ -171,10 +220,19 @@ class CLIAppDiscovery:
             else:
                 console.print(f"[yellow]  ⚠ {' '.join(tool.metadata.get('cmd', [tool.name]))} removed: more than "
                               f"{MAX_TOOL_PARAMETERS} required or positional arguments[/yellow]")
+        removed = len(tools) - len(kept)
         tools = kept
         console.print(f"[green][OK] {len(tools)} MCP tool(s) extracted[/green]")
 
         auth_schemes = self._detect_auth(root_help)
+        metadata: dict = {}
+        if filtered_out:
+            # Couverture (envoyée dans le payload) : sous-commandes écartées par le filtre
+            excluded = {EXCLUDED_BY_FILTER: filtered_out}
+            if removed:
+                excluded[EXCLUDED_TOO_MANY_PARAMETERS] = removed
+            metadata["coverage"] = {"discovered": len(tools) + filtered_out + removed,
+                                    "generated": len(tools), "excluded": excluded}
 
         return DiscoveryResult(
             source_type=SourceType.CLI_APP,
@@ -183,6 +241,7 @@ class CLIAppDiscovery:
             description=root_description,
             tools=tools,
             auth_schemes=auth_schemes,
+            metadata=metadata,
         )
 
     # ------------------------------------------------------------------

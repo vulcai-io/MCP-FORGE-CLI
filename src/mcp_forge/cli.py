@@ -123,6 +123,8 @@ def run(
     exclude_tags: Annotated[list[str] | None, typer.Option("--exclude-tags", help="OpenAPI: skip the operations with these tags")] = None,
     include_paths: Annotated[list[str] | None, typer.Option("--include-paths", help="OpenAPI: generate only the paths that start with these prefixes (e.g. /repos)")] = None,
     exclude_paths: Annotated[list[str] | None, typer.Option("--exclude-paths", help="OpenAPI: skip the paths that start with these prefixes")] = None,
+    include_commands: Annotated[list[str] | None, typer.Option("--include-commands", help="CLI application: generate only these subcommands (comma-separated list; remote_add for a nested one, remote for it and its own)")] = None,
+    exclude_commands: Annotated[list[str] | None, typer.Option("--exclude-commands", help="CLI application: skip these subcommands (an exclusion always wins)")] = None,
     no_output_schema: Annotated[bool, typer.Option("--no-output-schema", help="No outputSchema in the generated tools: a shorter tool list for the client LLM")] = False,
     no_mark_source_descriptions: Annotated[bool, typer.Option("--no-mark-source-descriptions", help="Leave instruction-like text from the source as is, instead of quoting it as untrusted data (for your own spec). The evaluator then keeps the finding major")] = False,
     header: Annotated[list[str] | None, typer.Option("--header", "-H", help="GraphQL: HTTP header for introspection, \"Name: value\" (repeatable). Its value is never written to the generated server nor sent to the API; the server reads it from an environment variable")] = None,
@@ -163,7 +165,8 @@ def run(
         config.wait_for_eval = not no_wait
         config.no_llm = bool(explicit_no_llm)
         _apply_instructions(config, yaml_cfg, instructions, tool_instruction)
-        _apply_selection(config, yaml_cfg, include_tags, exclude_tags, include_paths, exclude_paths, no_output_schema)
+        _apply_selection(config, yaml_cfg, include_tags, exclude_tags, include_paths, exclude_paths, no_output_schema,
+                         include_commands, exclude_commands)
         # Option C : marquage des textes de la source (désactivable pour sa propre spec)
         config.mark_source_descriptions = not no_mark_source_descriptions and bool(
             yaml_cfg.get("mark_source_descriptions", True))
@@ -336,12 +339,15 @@ def _apply_selection(
     include_paths: list[str] | None,
     exclude_paths: list[str] | None,
     no_output_schema: bool,
+    include_commands: list[str] | None = None,
+    exclude_commands: list[str] | None = None,
 ) -> None:
-    """Filtre des opérations OpenAPI et --no-output-schema : options de la
-    CLI, sinon mêmes clés dans mcp-forge.yaml (voir
-    mcp_forge/discovery/limits.py)."""
+    """Filtre des opérations OpenAPI, des sous-commandes d'une application CLI
+    (0.4.8) et --no-output-schema : options de la CLI, sinon mêmes clés dans
+    mcp-forge.yaml (voir mcp_forge/discovery/limits.py et cli_filter.py)."""
     for name, value in (("include_tags", include_tags), ("exclude_tags", exclude_tags),
-                        ("include_paths", include_paths), ("exclude_paths", exclude_paths)):
+                        ("include_paths", include_paths), ("exclude_paths", exclude_paths),
+                        ("include_commands", include_commands), ("exclude_commands", exclude_commands)):
         setattr(config, name, parse_list(value if value else yaml_cfg.get(name)))
     config.no_output_schema = bool(no_output_schema or yaml_cfg.get("no_output_schema", False))
 

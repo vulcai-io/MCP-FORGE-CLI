@@ -16,6 +16,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -248,11 +249,20 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         base = base.strip().split("::")[-1]               # module path
 
         py_type = _RUST_TYPE_MAP.get(base, ParameterType.STRING)
+        # Tableau d'éléments simples (`&[f64]`, `Vec<String>`, 2026-11-27 : lu comme une chaîne) ;
+        # sans les durées de vie (`&'a [f64]`) ; les autres formes gardent la règle d'avant
+        declared = re.sub(r"'\w+\s*", "", rust_type).strip()
+        shape = array_shape("rust", declared)
+        items_type = None
+        if shape:
+            py_type, items_type = ParameterType.ARRAY, shape.items_type
 
         params.append(ToolParameter(
             name=slug,
             type=py_type,
+            items_type=items_type,
             description=rust_type,
+            declared_type=declared,
             required=True,
         ))
 

@@ -225,6 +225,7 @@ def _parse_params(raw: str) -> list[ToolParameter]:
             type=py_type,
             items_type=items_py_type if is_array else None,
             description=cs_type,
+            declared_type=cs_type,
             required=True,
         ))
 

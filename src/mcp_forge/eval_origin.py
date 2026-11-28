@@ -54,6 +54,9 @@ _MIN_USER_PASSAGE = 12
 # par défaut, que l'enrichissement peut préciser (décision du PO du 2026-11-27 : l'évaluateur
 # lisait « la source déclare string » pour `def sum_list(numbers)` en Elixir)
 UNTYPED = "untyped in the source"
+_MAX_DECLARED = 100
+# Sans type, mais utilisé comme une liste dans le corps de la fonction (0.4.7, list_hints.py)
+UNTYPED_LIST = "untyped in the source, used as a list"
 
 
 def source_facts(tools: list, source_type: Any = None) -> dict[str, dict[str, Any]]:
@@ -73,9 +76,16 @@ def source_facts(tools: list, source_type: Any = None) -> dict[str, dict[str, An
         for p in [*tool.parameters, *getattr(tool, "option_parameters", [])]:
             location = fact_location(p, tool.endpoint, tool.http_method, source_type)
             kind = UNTYPED if untyped_default and p.type == ParameterType.STRING else p.type.value
+            if untyped_default and getattr(p, "type_from_body", False):
+                kind = UNTYPED_LIST
             params[p.name] = {"in": location, "required": bool(p.required), "type": kind,
                               "format": getattr(p, "format", "") or "",
                               "enum": [str(v) for v in (p.enum_values or [])][:_MAX_ENUM]}
+            # Type tel qu'écrit dans le code analysé (0.4.7) : une donnée, citée telle quelle (le
+            # bloc est du JSON) ; un écart entre le parseur et la source ne passe plus pour la source
+            declared = (getattr(p, "declared_type", "") or "")[:_MAX_DECLARED]
+            if declared:
+                params[p.name]["declared"] = declared
             if location in ("body", "formData"):
                 body.append(p.name)
         response = tool.response_schema or {}
@@ -282,6 +292,9 @@ def _spec_has(kind: str, param: str | None, value: str, fact: dict) -> str:
     if kind == "obligatoire":
         return "" if spec_param["required"] == _truthy(value) else "different required flag in the spec"
     if kind == "type":
+        # L'évaluateur cite la déclaration telle qu'écrite dans le code (`[]float64`) : vraie
+        if spec_param.get("declared") and value.strip() == spec_param["declared"]:
+            return ""
         declared, fmt = _type_and_format(value)
         if not declared and not fmt:
             return "type illisible"

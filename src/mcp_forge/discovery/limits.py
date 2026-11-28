@@ -36,7 +36,9 @@ EXCLUDED_BY_FILTER = "operations left out by the --include/--exclude filters"
 EXCLUDED_OVER_LIMIT = f"operations beyond the {MAX_TOOLS}-tool limit (the first {MAX_TOOLS} in spec order are kept)"
 EXCLUDED_TOO_MANY_PARAMETERS = (f"operations with more than {MAX_TOOL_PARAMETERS} required, path or file parameters "
                                 f"(or more than {MAX_OPTION_PARAMETERS} optional ones)")
-EXCLUSION_REASONS = (EXCLUDED_BY_FILTER, EXCLUDED_OVER_LIMIT, EXCLUDED_TOO_MANY_PARAMETERS)
+# Application CLI : commande qui lance un programme qu'on lui donne (mcp_forge/generation/cli_safety.py)
+EXCLUDED_RUNS_PROGRAM = "commands that run another program given as an argument (left out for safety)"
+EXCLUSION_REASONS = (EXCLUDED_BY_FILTER, EXCLUDED_OVER_LIMIT, EXCLUDED_TOO_MANY_PARAMETERS, EXCLUDED_RUNS_PROGRAM)
 
 # Au-delà (tools après filtres), pas d'enrichissement des tools (décision du
 # PO, 2026-11-01) : l'enrichissement est séquentiel (~6 s par lot de 5), un

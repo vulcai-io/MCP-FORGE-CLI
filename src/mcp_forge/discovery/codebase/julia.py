@@ -16,6 +16,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.array_types import array_shape
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -244,11 +245,19 @@ def _parse_params(raw: str) -> list[ToolParameter]:
         # Type de base (sans génériques)
         base_type = re.sub(r"\{[^}]*\}", "", julia_type).strip()
         py_type = _JULIA_TYPE_MAP.get(base_type, ParameterType.STRING)
+        # Tableau d'éléments simples (2026-11-27 : lu comme une chaîne) ; les autres formes
+        # gardent la règle d'avant (mcp_forge/array_types.py)
+        shape = array_shape("julia", (julia_type or ""))
+        items_type = None
+        if shape:
+            py_type, items_type = ParameterType.ARRAY, shape.items_type
 
         params.append(ToolParameter(
             name=slug,
             type=py_type,
+            items_type=items_type,
             description=julia_type or ("varargs" if is_vararg else ""),
+            declared_type=julia_type or "",
             required=required and not has_default and not is_vararg,
         ))
 

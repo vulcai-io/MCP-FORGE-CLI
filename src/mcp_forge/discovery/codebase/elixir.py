@@ -18,6 +18,7 @@ import keyword as _kw
 import re
 from pathlib import Path
 
+from mcp_forge.discovery.list_hints import apply_list_hints, body_after
 from mcp_forge.models import DiscoveredTool, ParameterType, ToolParameter
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -80,7 +81,8 @@ class ElixirParser:
         tools: list[DiscoveredTool] = []
         seen: set[str] = set()
 
-        for m in _FUNC_RE.finditer(cleaned):
+        matches = list(_FUNC_RE.finditer(cleaned))
+        for index, m in enumerate(matches):
             func_name = m.group(1)
             raw_params = m.group(2).strip()
 
@@ -98,6 +100,7 @@ class ElixirParser:
 
             description = _find_doc_before(doc_map, m.start()) or f"def {func_name}(...)"
             params = _parse_params(raw_params)
+            apply_list_hints("elixir", params, raw_params, body_after(cleaned, matches, index))
 
             tools.append(DiscoveredTool(
                 name=slug,

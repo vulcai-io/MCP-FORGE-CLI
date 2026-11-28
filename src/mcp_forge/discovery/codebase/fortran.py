@@ -311,6 +311,7 @@ def _parse_params(raw: str, declared: dict | None = None) -> list[ToolParameter]
             type=ptype,
             items_type=items_type,
             description=declaration,
+            declared_type=declaration,
             required=True,
         ))
 
