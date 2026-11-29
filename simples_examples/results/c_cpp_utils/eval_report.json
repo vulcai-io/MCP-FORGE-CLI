@@ -45,80 +45,62 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "non_applicable",
-      "preuve": "Tools call a compiled C library via ctypes with typed arguments (c_int, c_long, c_double, c_char_p). No source code is generated or executed; ctypes handles marshalling — no injection path exists."
+      "preuve": "No source code is generated; tools call a compiled C library via ctypes with typed arguments (c_int, c_long, c_double, c_char_p). No string interpolation into source code."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "No subprocess, os.system, or shell calls anywhere in the file. ctypes is used for library calls, not shell execution."
+      "preuve": "No subprocess, os.system, or shell calls anywhere in the code. Tools use ctypes to call library functions directly."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "No command-line invocation. ctypes calls are typed and use argtypes, preventing option injection."
+      "preuve": "No command-line calls; arguments are passed as typed ctypes values (c_int, c_long, c_double, c_char_p), not as strings to a shell or command."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "reverse_string returns void in the source (C function modifies buffer in-place). The tool correctly passes a mutable buffer and reads back the result. However, the tool's docstring states 'Return type: void' and the function signature returns str — this is accurate for the MCP wrapper but could mislead callers into thinking no value is returned. This is a documentation inaccuracy, not a runtime bug. Minor only.",
+      "description": "The `reverse_string` tool calls the C function which modifies the string in-place (void return type), then reads back the buffer. However, the C function signature `void reverse_string(char *)` modifies the buffer in-place, and the tool correctly reads `_buf_s.value` after the call. No bug here.\n\nActual bug: `sum_list` requires the caller to supply `count` explicitly, even though it can be inferred from `numbers`. This is an API usability concern (the caller could pass count != len(numbers) for a partial sum), but the bounds check is correct. No crash.\n\nActual bug: `_call()` for `is_prime` returns `str(result)` where `restype=ctypes.c_int`. The function returns the int value directly (0 or 1), which gets converted to a string — this is fine.\n\nActual minor concern: `readOnlyHint=False` on `factorial`, `reverse_string`, and `sum_list` is correct per rule 22 for codebase tools. `readOnlyHint=True` on `is_prime` is appropriate as it starts with a read verb ('is_' — checking).\n\nNo bloquant or majeur bugs found after careful analysis.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "    Return type: void",
+      "extrait_code": "    count: The number of elements in the numbers array. Must be non-negative.",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
-    },
-    {
-      "description": "sum_list exposes 'count' as a separate required parameter to the LLM, mirroring the C signature. While technically faithful to the source, this creates a usability issue: callers must manually count array elements and pass the correct count, with a mismatch causing silent data loss (computing sum of only 'count' elements). The validation check `0 <= count <= len(numbers)` mitigates crashes but not incorrect results. This is an inherent source faithfulness concern, minor in severity.",
-      "ligne": null,
-      "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "        count: The number of elements in the numbers array. Must be a non-negative integer matching the array length.",
-      "origine": "generateur",
-      "element_source": {
-        "tool": "sum_list",
-        "sorte": "obligatoire",
-        "parametre": "count",
-        "valeur": "int"
-      },
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true,
-      "origine_refusee": "source rejected: different required flag in the spec",
-      "affirmation_spec": "claim about the spec not verified"
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single shared _call helper, a _get_lib() lazy loader, proper ctypes typing patterns, and clear separation between tools, infrastructure, and HTTP auth. Only one minor redundancy: `import json as _res_json` and `from pathlib import Path as _ResPath` are imported but unused (the main `json` and `Path` are already imported at the top). This places it in the 7-8 band.",
-    "coverage": "All 4 callable operations from the source are exposed as working MCP tools (is_prime, factorial, reverse_string, sum_list). Coverage is complete with no exclusions needed. Score: 9-10 band.",
-    "auth": "All security tests pass: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. No passthrough issues for a codebase server. Full OAuth 2.0 + PKCE implementation. Score: 9-10 band.",
-    "docs": "Tool descriptions are generally correct and faithful. Minor gaps: is_prime doesn't explain return value semantics (0/1/other), reverse_string says 'Return type: void' without clarifying that the reversed string IS returned, and sum_list doesn't warn callers that count must equal len(numbers) for correct results. These are minor but affect usability. Score: 7-8 band.",
-    "fidelity": "Parameter types are faithfully mapped to ctypes types: c_int for int, c_long for long, c_char_p for char*, c_double* for const double*, c_int for count. The mutable buffer pattern for reverse_string correctly handles in-place modification. All argtypes and restypes match the source declarations. Score: 9-10 band.",
-    "robustness": "Explicit exception handling in _call and reverse_string/sum_list tools. Buffer size uses byte length for UTF-8 correctness. count bounds checked before passing to C. No shell, no injection path, ctypes typing prevents most misuse. The only mild concern is that sum_list with count < len(numbers) silently computes a partial sum (but this is validated to be in range, so it's intentional). Score: 8-9 band."
+    "structure": "The server is well-structured: a single shared `_call()` helper handles most ctypes invocations, `_get_lib()` lazily loads the library once, auth/OAuth is factored into `_AuthMiddleware` and helpers, and the prompt/tool registration is clean. The `reverse_string` tool reasonably bypasses `_call()` because it needs a mutable buffer — this is appropriate, not duplication. Score: 9.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as 4 working tools (is_prime, factorial, reverse_string, sum_list). The generator's coverage facts confirm 4 tools for 4 operations. All tools have correct ctypes bindings that should work once the library is built. Score: 9.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, token audience and expiry checked. The OAuth 2.0 + PKCE implementation is complete with RFC 9728 metadata endpoint, proper WWW-Authenticate headers with resource_metadata, and no passthrough (not applicable for codebase). Score: 10.",
+    "docs": "All tools have docstrings describing their purpose, C++ function name, return type, and parameter descriptions. Prompts are well-described. The only minor note is that `sum_list` exposes the low-level `count` parameter to the LLM caller, which is redundant given `numbers` already carries length information — but this is faithful to the source signature. Score: 8.",
+    "fidelity": "Parameter types match the source: `n: int` -> `c_int` for is_prime and factorial (declared int), `s: str` -> `c_char_p` for reverse_string (declared char*), `numbers: list[float]` -> `POINTER(c_double)` and `count: int` -> `c_int` for sum_list (declared const double* and int). Return types: `c_int` for is_prime (source: int), `c_long` for factorial (source: long), `None` for reverse_string (source: void), `c_double` for sum_list (source: double). All match the source facts exactly. Score: 10.",
+    "robustness": "Tools use typed ctypes arguments (no injection path), explicit exception handling returns error strings instead of crashing, the `reverse_string` tool correctly uses a mutable buffer sized in bytes (not characters) for UTF-8 safety, `sum_list` validates count bounds before calling the C function. No shell calls, no option injection paths, no code generation. The tool call log is in place. Score: 9."
   },
   "scores_par_critere": {
-    "structure": 8.0,
-    "coverage": 10.0,
-    "auth": 9.5,
-    "docs": 7.5,
-    "fidelity": 9.5,
+    "structure": 9.0,
+    "coverage": 9.0,
+    "auth": 10.0,
+    "docs": 8.0,
+    "fidelity": 10.0,
     "robustness": 9.0
   },
-  "score_global": 8.9,
+  "score_global": 9.2,
   "points_forts": [
-    "Complete coverage: all 4 source operations exposed as working, correctly-typed MCP tools.",
-    "Robust ctypes integration: mutable buffer for reverse_string (UTF-8 byte-aware), typed argtypes/restypes for all tools, exception handling throughout.",
-    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience/expiry validation, origin checking, and login page XSS escaping — all confirmed by dynamic security tests.",
-    "MCP_READ_ONLY mode correctly filters tools by readOnlyHint, enforcing least privilege at the tool registration level.",
-    "Tool call logging (MCP_TOOL_LOG) logs only tool name and outcome, never arguments or secrets (OWASP MCP08 compliant)."
+    "Complete and conformant OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, proper WWW-Authenticate headers, audience validation, and origin checking — all security tests pass.",
+    "Faithful ctypes bindings: return types (c_int, c_long, c_double, void/None), argument types (c_int, c_char_p, POINTER(c_double)), and parameter declarations all match the source specification exactly.",
+    "The `reverse_string` tool correctly allocates a mutable buffer sized in bytes (not characters) to handle multi-byte UTF-8 strings safely, avoiding buffer corruption on the C side.",
+    "Bounds check in `sum_list` prevents out-of-bounds reads: `if not 0 <= count <= len(numbers)` before passing to the C function.",
+    "MCP_READ_ONLY mode, tool call logging (without exposing arguments or results), and dev-mode network binding restriction all implement defense-in-depth correctly.",
+    "Well-factored infrastructure: single `_call()` helper, lazy `_get_lib()`, centralized auth middleware, and clean prompt/tool registration with no duplication."
   ],
   "ameliorations_prioritaires": [
-    "Clarify the return value semantics of is_prime in its docstring (e.g., 'Returns \"1\" if prime, \"0\" if not, or a negative value for invalid input').",
-    "Warn in sum_list's docstring that count must equal len(numbers) for correct results, or consider auto-computing count from the array length to avoid silent partial-sum bugs.",
-    "Remove unused aliases `import json as _res_json` and `from pathlib import Path as _ResPath` (top-level imports already cover these).",
-    "Clarify in reverse_string's docstring that despite 'Return type: void' in C, the tool returns the reversed string as its result."
+    "Consider inferring `count` from `len(numbers)` in `sum_list` to simplify the LLM caller's task — exposing both `numbers` and `count` as separate required parameters is a low-level C API detail that is redundant at the MCP layer.",
+    "Add a note in `sum_list`'s docstring clarifying that `count` can be less than `len(numbers)` for a partial sum, to make the low-level parameter more useful when exposed to an LLM.",
+    "The `reverse_string` docstring says 'void' as the return type, but the tool actually returns the reversed string read from the mutable buffer — the docstring could clarify 'returns the reversed string' rather than implying void/no return."
   ],
-  "verdict_beta": "High-quality generated server for a C/C++ codebase. All 4 operations are correctly exposed with faithful ctypes mappings, robust error handling, and a complete OAuth 2.0 + PKCE security layer. Only minor documentation gaps prevent a higher score. Ready for use with small improvements to docstrings.",
+  "verdict_beta": "High-quality auto-generated codebase MCP server. All 4 operations are correctly exposed with faithful ctypes bindings matching the source types exactly. The OAuth/auth infrastructure is complete and all security tests pass. Only minor usability improvements are suggested (redundant `count` parameter, minor docstring clarity). Ready for use once the shared library is built.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -132,26 +114,19 @@
     },
     "bugs_contredits": 0
   },
-  "choix_de_conception": [
-    {
-      "field": "bugs_critiques",
-      "description": "is_prime is annotated readOnlyHint=True (correct for a pure computation), but the _call helper returns the raw ctypes c_int result converted to str. The return value is the integer (0 or 1 typically), but the docstring doesn't clarify what the return value means (0 = not prime, 1 = prime, or other values). Minor documentation gap.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    }
-  ],
   "defauts_hors_note": {
     "source": 0,
     "utilisateur": 0
   },
-  "affirmations_spec_non_verifiees": 1,
+  "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 8.9,
+    "score_global": 9.2,
     "scores_par_critere": {
-      "structure": 8.0,
-      "coverage": 10.0,
-      "auth": 9.5,
-      "docs": 7.5,
-      "fidelity": 9.5,
+      "structure": 9.0,
+      "coverage": 9.0,
+      "auth": 10.0,
+      "docs": 8.0,
+      "fidelity": 10.0,
       "robustness": 9.0
     }
   },
@@ -159,12 +134,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 47913,
-  "chars_evaluated": 47913,
+  "chars_total": 49093,
+  "chars_evaluated": 49093,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 21598,
-    "output_tokens": 2353,
+    "input_tokens": 21964,
+    "output_tokens": 2308,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

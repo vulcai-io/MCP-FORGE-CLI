@@ -45,68 +45,49 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "`_quote_string(value, \"json\")` uses `json.dumps(value)` for R string literals, which correctly escapes backslashes, quotes and control characters. Numeric values use `repr()`. No interpolation risk."
+      "preuve": "_quote_string with style='json' (json.dumps) is used for all string arguments passed into R code via _to_literal -> _quote_string."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "`subprocess.run(_resolve_program([\"Rscript\", tmp_path]), capture_output=True, text=True, timeout=10)` — no `shell=True`, argument list used."
+      "preuve": "subprocess.run(_resolve_program(['Rscript', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, shell is not set (defaults to False)."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "The only argument to Rscript is `tmp_path` (a tempfile path with `.R` suffix), which cannot be interpreted as an option. Tool arguments are embedded inside the R source file as literals, never passed as CLI arguments."
+      "preuve": "The only user-controlled argument goes into call_expr (R source code), which is written as a literal via _to_literal/_quote_string — not passed as a command-line argument to Rscript. The only CLI args are ['Rscript', tmp_path] where tmp_path is a tempfile path."
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "The `utils_sum_list` tool accepts `numbers: list` (untyped list), which correctly mirrors the untyped source parameter. However, when a non-numeric list element is passed (e.g. a string), `_to_literal` will produce an R `c()` vector mixing types with no early validation error — the R script itself will fail. This is an inherent limit of untyped sources and not a generation defect; it is at most minor.",
-      "severite": "mineur",
-      "critere": "robustness",
-      "extrait_code": "def sum_list(\n    numbers: list,\n) -> str:",
-      "origine": "generateur",
-      "element_source": {
-        "tool": "utils_sum_list",
-        "sorte": "type",
-        "parametre": "numbers",
-        "valeur": "untyped in the source"
-      },
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true,
-      "origine_refusee": "source rejected: type illisible",
-      "affirmation_spec": "claim about the spec not verified"
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single `_run_script` helper is shared by all four tools, `_resolve_program` centralises subprocess resolution, `_to_literal`/`_quote_string`/`_arg_literal` form a coherent literal-generation pipeline, and the OAuth infrastructure is cleanly separated in `_build_http_app`. No competing mechanisms or duplicated logic. This clearly falls in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial_fn, utils_reverse_string, utils_sum_list). Coverage is complete with no exclusions needed. Score: 9-10 band.",
-    "auth": "All security tests pass: token only from Authorization header, every /mcp route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 `/.well-known/oauth-protected-resource` is present with `resource_metadata` in WWW-Authenticate. No passthrough for non-proxy mode. All checklist points are ok or non_applicable. Score: 9-10 band.",
-    "docs": "Every tool has a clear docstring describing purpose, parameter meaning, and return value. Tool annotations are present and consistent. Two prompts are well-described. One annotation quirk (readOnlyHint=False on read-only functions) is deliberate per rule 22 for codebase servers. Score: 8-9 band; landing at 8 for the generic 'Result of the R function.' return description.",
-    "fidelity": "Parameter types match the source (n: int for numeric args, s: str for string, numbers: list for the list). The source declares all parameters as 'untyped', so the generated types are reasonable inferences. R literal generation via `_to_literal` with `_quote_string(..., 'json')` is correct for R. Score: 9 band.",
-    "robustness": "No shell, no option injection, literals properly escaped for R, subprocess has a 10-second timeout, `_check_arg_size` limits argument length, `_ListValueError` is caught per tool, file read errors are caught. The only minor note is that an untyped list with mixed types will fail at the R level rather than producing a clear MCP error, which is an inherent source limitation. Score: 8-9 band."
+    "structure": "The server is well-factored: a single _run_script helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal centralising literal generation, _resolve_program for subprocess, _build_http_app isolating OAuth infrastructure. No logic duplication per tool. Imports are clean (no duplicates affect functionality). Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: utils_is_prime, utils_factorial_fn, utils_reverse_string, utils_sum_list. No operations are missing or redundant. Scores in the 9-10 band.",
+    "auth": "All dynamic security tests pass: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. No passthrough (non_applicable for codebase). No token in query string. Full OAuth 2.0 + PKCE implementation. Scores in the 9-10 band.",
+    "docs": "Every tool has a clear docstring describing purpose, parameter, and return value. Prompts are present and well-described. No destructive actions to flag. Annotations present on every tool. Minor point: return descriptions are generic ('Result of the R function.'). Scores in the 8-9 band.",
+    "fidelity": "All 4 tools correctly map to the source functions (is_prime, factorial_fn, reverse_string, sum_list) with appropriate Python types (int, int, str, list) for untyped R sources. Parameter names match. R literals generated correctly via _to_literal. No type or location mismatches. Scores in the 9-10 band.",
+    "robustness": "Timeout of 10s on subprocess, _MAX_ARG_CHARS bounds input size, R literals properly escaped via json.dumps (no injection path), no shell invocation, no option injection via CLI args. Error handling for missing Rscript, unreadable source file, R runtime errors. Rate limiting on OAuth endpoints. Scores in the 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
-    "coverage": 9.5,
+    "coverage": 10.0,
     "auth": 9.5,
     "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 8.5
+    "fidelity": 9.5,
+    "robustness": 9.5
   },
-  "score_global": 9.0,
+  "score_global": 9.3,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 resource metadata, audience validation, and token rotation — fully MCP-spec conformant.",
-    "All security checklist items pass, including dynamic tests for token-header-only enforcement, login page XSS escaping, origin validation, and token expiry/audience checks.",
-    "Well-factored shared `_run_script` helper eliminates per-tool boilerplate; R literal escaping pipeline (`_to_literal`/`_quote_string`) is correct and handles all R types including NULL, booleans, numbers, strings, and vectors.",
-    "Subprocess calls use `shell=False` with a resolved argument list, with a 10-second timeout and proper temporary file cleanup in a finally block.",
-    "Argument size limit (`_MAX_ARG_CHARS`, configurable via environment) prevents resource exhaustion; `_ListValueError` caught per tool for clean MCP error messages.",
-    "Full 4/4 operation coverage with well-described tool docstrings, two useful prompts, and consistent ToolAnnotations on every tool."
+    "Excellent factoring: single _run_script helper eliminates per-tool boilerplate, with centralised literal escaping (_to_literal/_quote_string) preventing code injection (CWE-94).",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience/expiry validation, PKCE S256 enforcement, rate limiting, redirect URI whitelist, and SSRF-protected Client ID Metadata Document fetching.",
+    "All dynamic security tests pass: token header-only, all MCP routes authenticated, login page XSS-escaped, Origin validated, token audience and expiry checked.",
+    "No shell=True in subprocess calls; Rscript is resolved to full path via _resolve_program; user data never reaches CLI args.",
+    "MCP_MAX_ARG_CHARS bounds input size; MCP_READ_ONLY mode removes non-read-only tools at startup; per-task ContextVar for token isolation; tool call logging without leaking args or secrets."
   ],
   "ameliorations_prioritaires": [
-    "Return descriptions could be more specific than 'Result of the R function.' — describing the actual return value (e.g. 'TRUE or FALSE', 'integer factorial value', 'reversed string', 'numeric sum') would improve LLM usability.",
-    "For `utils_sum_list`, adding a type hint like `list[float]` or `list[int | float]` and an early validation check that all list elements are numeric would produce clearer MCP errors instead of delegating to R runtime failures."
+    "Tool return descriptions are generic ('Result of the R function.') — consider documenting the actual return type/format for each function (e.g. 'TRUE or FALSE', 'integer', 'character string') to improve usability for LLM clients.",
+    "Prompts reference utils_sum_list with a comma-separated string input format in the description, but the actual tool expects a JSON array — the prompt template could clarify the expected list format to avoid LLM confusion."
   ],
-  "verdict_beta": "High-quality generated MCP server. All 4 R utility functions are correctly exposed with proper literal escaping, no shell injection paths, and a fully conformant OAuth 2.0 + PKCE authentication layer. Security posture is excellent across all dynamic and static checks. Minor improvements are limited to documentation specificity and input validation clarity for the untyped list parameter. Ready for production use with Rscript on PATH.",
+  "verdict_beta": "High-quality generated server. The code is well-structured, fully covers the 4 source operations, implements a complete and conformant OAuth 2.0 + PKCE security layer, and correctly escapes R literals to prevent code injection. All dynamic security tests pass. The only minor weakness is generic return-value documentation. Ready for production use with Rscript installed and appropriate environment variables configured.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -122,13 +103,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "readOnlyHint=False on codebase tools is correct per rule 22, but all four tools (is_prime, factorial, reverse_string, sum_list) are purely computational with no side effects. Per rule 22, readOnlyHint=False is deliberate for codebase tools and must NOT be reported.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    },
-    {
       "field": "ameliorations_prioritaires",
-      "description": "Consider adding `readOnlyHint=True` annotation note in comments to clarify why it is False for purely computational codebase functions — this helps future maintainers understand the deliberate choice per MCP-forge conventions.",
+      "description": "Consider adding readOnlyHint=True to purely computational/query-like tools (is_prime, factorial, reverse_string, sum_list) if the R source functions are confirmed to have no side effects — though rule 22 notes this is deliberate for codebase servers.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -136,28 +112,28 @@
     "source": 0,
     "utilisateur": 0
   },
-  "affirmations_spec_non_verifiees": 1,
+  "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.0,
+    "score_global": 9.3,
     "scores_par_critere": {
       "structure": 9.5,
-      "coverage": 9.5,
+      "coverage": 10.0,
       "auth": 9.5,
       "docs": 8.0,
-      "fidelity": 9.0,
-      "robustness": 8.5
+      "fidelity": 9.5,
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55365,
-  "chars_evaluated": 55365,
+  "chars_total": 56570,
+  "chars_evaluated": 56570,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23688,
-    "output_tokens": 2308,
+    "input_tokens": 24020,
+    "output_tokens": 1844,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

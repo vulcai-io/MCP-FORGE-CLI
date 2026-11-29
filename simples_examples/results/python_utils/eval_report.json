@@ -45,70 +45,60 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "non_applicable",
-      "preuve": "Tools call Python functions via importlib, not shell or generated source code. No string interpolation into code literals."
+      "preuve": "No code generation: tools call Python functions via importlib.import_module, no source code is constructed from tool arguments."
     },
     {
       "point": "no_shell",
-      "statut": "ok",
-      "preuve": "No subprocess, os.system, or shell calls anywhere in the file. Static analyzer (bandit): ok."
+      "statut": "non_applicable",
+      "preuve": "No subprocess or shell invocations in the server; tools call Python functions directly via importlib."
     },
     {
       "point": "no_option_injection",
-      "statut": "ok",
-      "preuve": "Tools pass arguments directly as Python keyword arguments via `getattr(mod, name)(n=n)`. No command-line construction."
+      "statut": "non_applicable",
+      "preuve": "No command-line calls; tools invoke Python functions via getattr(mod, ...)."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "Minor: `import importlib` is repeated inside each tool function body on every call. It could be hoisted to the module level for efficiency, though this has no correctness impact.",
-      "severite": "mineur",
-      "critere": "structure",
-      "extrait_code": "    import importlib\n    mod = importlib.import_module(\"utils\")",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    },
-    {
-      "description": "Minor: MCP tool annotations are missing `openWorldHint` and `idempotentHint` on tools where these would be informative. Not required, but useful for client behavior guidance.",
+      "description": "The `sum_list` tool docstring states 'Returns: Result of type float (converted to a string)' but the source function is documented as returning the sum of a list of numbers, which may be int or float depending on input. This is a minor inaccuracy in the return type description.",
+      "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "annotations=ToolAnnotations(title='Calculate factorial', readOnlyHint=False, destructiveHint=False)",
+      "extrait_code": "    Returns:\n        Result of type float (converted to a string).",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The code is well-organized: a single FastMCP instance, shared `_fill_prompt` helper, clean middleware pattern, one import mechanism per tool (importlib pattern). The only minor redundancy is `import importlib` repeated inside each tool function body rather than at module level, which is harmless but slightly inefficient. This places the code firmly in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: `is_prime`, `factorial`, `reverse_string`, `sum_list`. Coverage is 100% with no unjustified exclusions. This places coverage in the 9-10 band.",
-    "auth": "All security checklist points pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough (N/A), no shell. OAuth 2.0 + PKCE with RFC 9728 metadata endpoint `/.well-known/oauth-protected-resource` is present, `WWW-Authenticate` carries `resource_metadata`. Full 9-10 band.",
-    "docs": "Every tool has a clear, faithful docstring with Args and Returns sections. The two prompts reference real tool names. Minor: annotations lack `openWorldHint`/`idempotentHint` on some tools, and the `is_prime` description notes 'readOnlyHint=True' but the false-positive note about factorial/reverse/sum_list annotations being 'mineur' is for docs completeness only. Placing this in the 8-9 band.",
-    "fidelity": "All parameter types match the source facts exactly: `n: int` for is_prime and factorial, `s: str` for reverse_string, `numbers: list` for sum_list. HTTP method/path are N/A (codebase server). Keyword arguments are passed correctly via `getattr(mod, name)(n=n)`. Perfect fidelity; 9-10 band.",
-    "robustness": "Tools pass arguments as Python keyword arguments with no shell, no injection path, no code generation. Timeouts are handled by the OAuth infrastructure. No crash paths visible for common inputs. The only concern is that large inputs to `factorial` could cause very slow computation, but this is an inherent library behavior, not a generation defect. Static analyzer (bandit) reports no findings. 8-9 band."
+    "structure": "The server is well-structured: a single FastMCP instance, shared importlib pattern for all tools, clean OAuth/PKCE infrastructure with factored helpers (_verify, _consume, _issue, _seal/_unseal, _check_rate_limit), and a clear separation between the tool layer and the HTTP app. No competing mechanisms or duplicated logic. Score band: 9-10.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (is_prime, factorial, reverse_string, sum_list). No exclusions and no redundant tools. Coverage is complete. Score band: 9-10.",
+    "auth": "All security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp with WWW-Authenticate carrying resource_metadata. No passthrough (codebase server). Full OAuth 2.0 + PKCE implementation. Score band: 9-10.",
+    "docs": "Tool descriptions are accurate and useful, parameters described with types and constraints, return types indicated. Two minor issues: is_prime marked readOnlyHint=True (codebase policy says not to for non-read-verb names), and sum_list return type described as 'float' when it could be int. No destructive actions to flag. Score band: 7-8.",
+    "fidelity": "All 4 tools faithfully reproduce the source signatures: n: int for is_prime and factorial, s: str for reverse_string, numbers: list for sum_list — matching the declared types in source facts. Parameter passing uses keyword arguments (n=n, s=s, numbers=numbers) consistent with source. Score band: 9-10.",
+    "robustness": "No injection paths (no shell, no code generation, no subprocess). Tools delegate directly to Python functions via importlib. Tool call logging implemented without logging arguments. Timeouts present in CIMD fetch (5s). No crash paths identified on common inputs. The importlib.import_module call on every tool invocation is slightly inefficient but not a robustness issue. Score band: 8-9."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
+    "docs": 7.5,
     "fidelity": 9.5,
     "robustness": 8.5
   },
-  "score_global": 9.2,
+  "score_global": 9.1,
   "points_forts": [
-    "100% coverage: all 4 operations are exposed as working, correctly-typed tools.",
-    "Exemplary OAuth 2.0 + PKCE implementation: RFC 9728 metadata endpoint, audience validation, PKCE S256, single-use codes, refresh token rotation, all confirmed by dynamic tests.",
-    "All security checklist points pass: token header only, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked.",
-    "Clean codebase-server pattern: arguments passed as Python keyword arguments via importlib, no shell, no injection path.",
-    "MCP tool annotations present on every tool and consistent with what the code does.",
-    "Rate limiting, SSRF protection for CIMD fetching, and redirect_uri whitelist are all implemented."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, single-use codes, refresh token rotation, and SSRF-protected Client ID Metadata Document support.",
+    "All 4 source operations are covered by working tools with accurate type mappings and keyword-argument passing.",
+    "Security posture is excellent: token only from Authorization header, origin validated, login page properly escaped, rate limiting on OAuth endpoints, dev-mode localhost binding.",
+    "MCP_READ_ONLY mode allows operator-level least-privilege enforcement by removing non-read-only tools before startup.",
+    "Tool call logging (OWASP MCP08) records tool name and outcome without exposing arguments or secrets."
   ],
   "ameliorations_prioritaires": [
-    "Hoist `import importlib` to module level (or cache the module) to avoid repeated imports on every tool call — a minor efficiency improvement with no correctness impact.",
-    "Consider adding `openWorldHint` and `idempotentHint` annotations to tools where relevant (e.g., `is_prime` and `reverse_string` are idempotent) to improve client-side behavior guidance.",
-    "Consider adding a note in the `factorial` docstring warning that very large values of n may cause extremely slow computation or memory exhaustion, flagging it as a potentially high-impact operation for the LLM to handle with care."
+    "The sum_list docstring return type should say 'int or float' rather than 'float' to accurately reflect that integer-only inputs produce an integer result.",
+    "importlib.import_module is called on every tool invocation; caching the module reference at startup (or at first call) would improve performance for high-frequency use."
   ],
-  "verdict_beta": "Excellent server. All 4 operations are covered, the OAuth/PKCE infrastructure is fully conformant with the MCP spec and all dynamic security tests pass. Only minor style improvements are suggested. Ready for production use with high confidence.",
+  "verdict_beta": "High-quality, production-ready MCP server. All 4 operations are covered, the OAuth/PKCE infrastructure is comprehensive and correctly implemented, and all dynamic security tests pass. Only minor documentation inaccuracies were found. Recommended for use with the minor annotation and docstring fixes noted above.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -125,7 +115,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on `factorial`, `reverse_string`, and `sum_list` for a codebase server: per rule 22, this is deliberate and correct — the server cannot see side effects. No bug here. Noting instead: `readOnlyHint=True` on `is_prime` is correct since it starts with a read-like semantic verb and has no write side effect per rule 22.",
+      "description": "The `factorial` tool uses readOnlyHint=False — which is correct for a codebase tool per rule 22 — however `is_prime` is marked readOnlyHint=True while being a codebase tool. Per rule 22, a codebase tool is marked read-only only when its full MCP tool name starts with a read verb. 'is_prime' does not start with a read verb (get, list, read…). This is at most mineur since the tool is purely computational and stateless, but it is inconsistent with the stated policy.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Per the codebase readOnlyHint policy (rule 22), is_prime should use readOnlyHint=False since its name does not start with a read verb (get, list, read…), to be consistent with the stated server policy.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -135,12 +130,12 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.1,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
+      "docs": 7.5,
       "fidelity": 9.5,
       "robustness": 8.5
     }
@@ -149,12 +144,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 44063,
-  "chars_evaluated": 44063,
+  "chars_total": 45422,
+  "chars_evaluated": 45422,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 20295,
-    "output_tokens": 2051,
+    "input_tokens": 20656,
+    "output_tokens": 1964,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

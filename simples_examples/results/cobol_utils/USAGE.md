@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,33 +199,33 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `utils_is_prime`
 
-Determine whether a number is prime. Use this to check primality of integers up to 9999.
+Determine if a number is prime. Use this to test primality of integers up to 9999.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | Integer to test for primality (range: 1-9999) |
+| `n` | `int` | ✅ | Integer to test for primality (range: 0-9999) |
 
 ### `utils_factorial`
 
-Calculate the factorial of a number. Use this to compute n! for integers up to 9999.
+Calculate the factorial of a non-negative integer. Use this to compute n! for values up to 9999.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n2` | `int` | ✅ | Non-negative integer for which to calculate factorial (range: 0-9999) |
+| `n2` | `int` | ✅ | Non-negative integer for factorial calculation (range: 0-9999) |
 
 ### `utils_reverse_string`
 
-Reverse the characters in a string. Use this to obtain the backward reading of text up to 50 characters.
+Reverse the characters in a string. Use this to obtain the backward sequence of a text value up to 50 characters.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `s` | `str` | ✅ | Text string to reverse (max length: 50 characters) |
+| `s` | `str` | ✅ | String to reverse (maximum 50 characters) |
 
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `check_prime_number`: Check whether a given number is prime.
-  - `compute_factorial`: Calculate the factorial of a number.
+  - `check_prime_number`: Determine whether a number is prime and get a quick primality test result.
+  - `compute_factorial`: Calculate the factorial (n!) of a non-negative integer up to 9999.
 
 ### Size of the tool list
 

@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,60 +199,65 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `call_cobdatft`
 
-Call the COBDATFT external program to process date format transformations. Use when date conversion or formatting operations are needed.
+Call the COBDATFT external program to process date/time formatting operations on COBOL date records.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `codatecn_rec` | `str` | ✅ | Date record input (CODATECN-REC). Format: COBOL record structure containing date data to be processed. |
+| `codatecn_rec` | `str` | ✅ | COBOL date/time record structure (CODATECN-REC) containing date values to format |
 
 ### `call_cee3abd`
 
-Call the CEE3ABD external program to handle abend (abnormal termination) code processing. Use when you need to process or decode abend codes with associated timing information.
+Call the CEE3ABD external program to handle COBOL exception handling and abend processing with timing information.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `abcode` | `str` | ✅ | Abend code to process (ABCODE). Format: String representing the abend/error code identifier. |
-| `timing` | `str` | ✅ | Timing information associated with the abend (TIMING). Format: String containing timestamp or duration data related to the abend event. |
+| `abcode` | `str` | ✅ | Abend code (ABCODE) identifying the exception or error condition |
+| `timing` | `str` | ✅ | Timing parameter (TIMING) specifying when or how the abend should be processed |
 
 ### `call_cbstm03b`
 
-Call the CBSTM03B external program for statement or message processing. Use when statement generation or message formatting is required.
+Call the CBSTM03B external program to execute statement processing or transaction management with the M03B work area.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `ws_m03b_area` | `str` | ✅ | Working storage area for M03B processing (WS-M03B-AREA). Format: COBOL working storage record structure containing message or statement data. |
+| `ws_m03b_area` | `str` | ✅ | Working storage M03B area (WS-M03B-AREA) containing transaction or statement data |
 
 ### `call_mvswait`
 
-Call the MVSWAIT external program to implement a timed wait or delay. Use when you need to pause execution for a specified duration.
+Call the MVSWAIT external program to introduce a delay or wait period in program execution.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `mvswait_time` | `str` | ✅ | Duration or time value for the wait operation (MVSWAIT-TIME). Format: Numeric string representing milliseconds or seconds to wait. |
+| `mvswait_time` | `str` | ✅ | Wait duration (MVSWAIT-TIME) in milliseconds or system time units |
 
 ### `csutldtc_csutldtc`
 
-Call the CSUTLDTC utility program to convert or format dates according to specified format requirements. Use when date transformation between different formats is needed.
+Get formatted date output from the CSUTLDTC utility subprogram by converting and formatting a date string according to a specified format.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `date` | `str` | ✅ | Input date value (LS-DATE). Format: 10-character date string (e.g., 'MM/DD/YYYY' or 'YYYY-MM-DD'). |
-| `date_format` | `str` | ✅ | Target date format specification (LS-DATE-FORMAT). Format: 10-character format descriptor string (e.g., 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MON-YYYY'). |
+| `date` | `str` | ✅ | Input date string (LS-DATE, PIC X(10)) in format YYYYMMDD or similar |
+| `date_format` | `str` | ✅ | Target date format (LS-DATE-FORMAT, PIC X(10)) such as MM/DD/YYYY or DD-MON-YYYY |
 
 ### `call_ceedays`
 
-Call the CEEDAYS external program to convert and validate dates. Use this tool when you need to transform a date between different formats or verify date validity using the Lillian date system.
+Invoke the CEEDAYS external program to convert or validate dates. Use this tool when you need to transform date formats or obtain Lilian day numbers for date calculations.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `ws_date_to_test` | `str` | ✅ | The date value to convert or validate (format determined by ws_date_format parameter) |
-| `ws_date_format` | `str` | ✅ | The format specification of the input date (e.g., 'YYYYMMDD', 'MM/DD/YYYY') |
-| `output_lillian` | `str` | ✅ | The Lillian date output value (returned from CEEDAYS conversion) |
-| `feedback_code` | `str` | ✅ | Status or error code returned by CEEDAYS indicating success or failure of the conversion |
+| `ws_date_to_test` | `str` | ✅ | Date string to be processed or converted |
+| `ws_date_format` | `str` | ✅ | Format specification for the input date (e.g., 'YYYYMMDD', 'MM/DD/YYYY') |
+| `output_lillian` | `str` | ✅ | Output variable to receive the Lilian day number result |
+| `feedback_code` | `str` | ✅ | Output variable to receive status or error code from the operation |
+
+### Resources and prompts
+
+- **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
+  - `convert_date_format`: Convert a COBOL date to a formatted date string in your preferred output format.
 
 ### Size of the tool list
 
-This server exposes **6 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **7 KiB**, or **~1.7k tokens** (estimate, about 4 characters per token).
+This server exposes **6 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **6 KiB**, or **~1.5k tokens** (estimate, about 4 characters per token).
 
 Why it matters: the MCP client puts the full tool list in the LLM's context, **with every message**. A list that is too long:
 

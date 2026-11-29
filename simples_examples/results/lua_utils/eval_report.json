@@ -45,7 +45,7 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='lua' escapes backslash, single quote, and control chars as \\ddd. Numbers use repr(). Lists use _to_literal recursively."
+      "preuve": "_quote_string with style='lua' escapes backslashes, single quotes, and control characters as \\ddd. Numbers use repr(). Lists produce Lua table constructors."
     },
     {
       "point": "no_shell",
@@ -55,17 +55,17 @@
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as Lua literals into the script body (not passed as command-line arguments). The only CLI args are ['lua', tmp_path] where tmp_path is a tempfile path."
+      "preuve": "The only arguments to the subprocess are ['lua', tmp_path] where tmp_path is a system-generated temp file name. User values are injected into the Lua source code as properly escaped literals, not as subprocess arguments."
     }
   ],
   "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single shared _run_script helper, _to_literal/_quote_string/_arg_literal helpers for safe Lua literal generation, and a clean OAuth/HTTP app in _build_http_app(). No logic is duplicated per tool. Code is factored and readable.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (m_is_prime, m_factorial, m_reverse_string, m_sum_list). Coverage is complete with no unjustified exclusions.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience and expiry checked, token read only from Authorization header, origin validated, login page escaped, rate limiting on OAuth endpoints. All dynamic security tests passed.",
-    "docs": "Each tool has a clear docstring describing purpose, parameters and return value. The descriptions are accurate and useful. The only minor point is that readOnlyHint=False annotations are present on all tools (correct for codebase servers per rule 22). Missing annotations would be minor — annotations are present. Prompts reference existing tools.",
-    "fidelity": "The source parameters are untyped; the generator chose int for n (m_is_prime, m_factorial), str for s (m_reverse_string), and list for numbers (m_sum_list). These are reasonable type choices for untyped Lua source. All 4 tools correctly call the M.* functions. The form tuple [None] correctly passes through _arg_literal with no list formatting for scalar args.",
-    "robustness": "Literals are properly escaped for Lua via _quote_string with 'lua' style. No shell is used. No option injection possible. _check_arg_size bounds input at 10000 chars. Subprocess has a 10-second timeout. Temp files are cleaned up in a finally block. The _run_script function handles OSError and non-zero return codes gracefully."
+    "structure": "The code is well-structured with a single factored _run_script helper used by all 4 tools, _to_literal/_quote_string/_arg_literal helpers for escaping, _resolve_program for safe subprocess invocation, and a clean OAuth/HTTP app in _build_http_app. No competing mechanisms, no logic duplication. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: m_is_prime, m_factorial, m_reverse_string, m_sum_list. 100% coverage with no unjustified exclusions. Scores in the 9-10 band.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with token-header-only enforcement, audience/expiry validation, RFC 9728 metadata endpoint, escaped login page, Origin validation, rate limiting, all confirmed by dynamic tests. No passthrough for non-proxy mode. Scores in the 9-10 band.",
+    "docs": "Each tool has a clear docstring describing its purpose, arguments with types and constraints, and return value. Prompts are present and well-described. readOnlyHint=False on all tools is deliberate for a codebase server (rule 22). One minor note: rule 22 says this is never a defect for codebase tools, so no cap applies. Scores 8-9.",
+    "fidelity": "All 4 tools faithfully expose the source functions with appropriate Python types (int, str, list). The source types are 'untyped in the source', so the declared Python types are reasonable choices. Lua literal generation correctly handles integers, strings, and lists. No type or parameter location errors. Scores in the 9-10 band.",
+    "robustness": "No shell invocation, proper Lua string escaping (backslash, single quote, control chars as \\ddd), bounded input via _check_arg_size/_MAX_ARG_CHARS, 10s subprocess timeout, clean error messages. The _run_script helper handles OSError, subprocess errors, and interpreter availability. No injection paths identified. Scores in the 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
@@ -77,19 +77,17 @@
   },
   "score_global": 9.3,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry validation, and all MCP security requirements met",
-    "Well-factored code with shared _run_script and _to_literal/_quote_string helpers — no logic duplicated per tool",
-    "Lua string literals are properly escaped (backslash, single quote, control characters as \\ddd) preventing code injection",
-    "No shell invocation — subprocess called with explicit argument list, preventing shell injection",
-    "Input bounded by _check_arg_size (10000 chars default, configurable via MCP_MAX_ARG_CHARS), subprocess timeout of 10s, temp file cleanup in finally block",
-    "All 4 operations from the source are exposed as working tools with 100% coverage",
-    "MCP_READ_ONLY mode and tool call logging (MCP_TOOL_LOG) provide good operational controls"
+    "Full OAuth 2.0 + PKCE implementation with all MCP spec conformance requirements met: token-header-only, audience validation, RFC 9728 metadata, Origin checking, rate limiting — all confirmed by dynamic security tests.",
+    "Excellent security posture for a codebase server: proper Lua literal escaping (backslash, quotes, control characters as \\ddd), no shell invocation, bounded input via MCP_MAX_ARG_CHARS, 10s subprocess timeout.",
+    "Clean, factored architecture: single _run_script helper shared by all tools, _to_literal/_quote_string hierarchy for safe code generation, _resolve_program for Windows-safe subprocess invocation.",
+    "100% coverage of all 4 source operations with well-written docstrings, clear parameter descriptions, and meaningful prompts for common use cases.",
+    "MCP_READ_ONLY mode properly removes non-read-only tools at startup (OWASP MCP02 least privilege), and tool call logging (OWASP MCP08) is implemented without logging secrets or arguments."
   ],
   "ameliorations_prioritaires": [
-    "The _run_script function's regex to strip the Lua module return statement (`re.sub(r'\\breturn\\b[^\\n]*\\s*\\Z', ...)`) may fail to strip multi-line return statements if the source uses them, potentially causing Lua syntax errors at runtime",
-    "Consider documenting MCP_READ_ONLY behavior and MCP_ALLOWED_ORIGINS in tool descriptions or server instructions for operator clarity"
+    "The 'return M' stripping regex (re.sub(r'\\breturn\\b[^\\n]*\\s*\\Z', ...)) could fail for Lua modules that use 'return' with multi-line expressions at the end of the file; a more robust approach might parse the last statement more carefully.",
+    "Tool descriptions could mention the edge cases more explicitly: m_factorial should note that very large n may produce very large numbers or Lua stack overflows; m_is_prime could note performance on large numbers."
   ],
-  "verdict_beta": "High-quality MCP server for Lua utility functions. The code is well-structured, secure, and covers all 4 source operations. The OAuth/PKCE implementation is complete and conformant. All dynamic security tests passed. Only very minor improvement opportunities exist. Ready for production use with appropriate operator configuration (MCP_SERVER_TOKEN, LUA_SOURCE_DIR).",
+  "verdict_beta": "Excellent server. All 4 operations are covered, the security implementation is comprehensive and passes all dynamic tests, the Lua literal escaping is correct and complete, and the code is well-structured with no duplication. Ready for production use with the standard caveat that the Lua interpreter must be installed on the host.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -106,12 +104,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all four tools (m_is_prime, m_factorial, m_reverse_string, m_sum_list). For a codebase server, readOnlyHint=False is deliberate per rule 22 — this is NOT a bug. No actual bugs were found after thorough analysis.",
+      "description": "readOnlyHint=False on all tools including m_is_prime, m_factorial, m_reverse_string, and m_sum_list. These are purely computational functions with no side effects. For a codebase server, readOnlyHint=False is deliberate per rule 22 since the server cannot see what the code does. This is not a defect.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     },
     {
       "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to m_is_prime and m_reverse_string since these are purely computational read-only operations — however, per rule 22, for codebase servers this is deliberate and optional",
+      "description": "Consider adding readOnlyHint=True to purely computational tools (is_prime, factorial, reverse_string, sum_list) if future versions allow the server to introspect the Lua source for side effects, enabling MCP_READ_ONLY mode to work with these tools.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -135,12 +133,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55540,
-  "chars_evaluated": 55540,
+  "chars_total": 56557,
+  "chars_evaluated": 56557,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23726,
-    "output_tokens": 1817,
+    "input_tokens": 24041,
+    "output_tokens": 1974,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

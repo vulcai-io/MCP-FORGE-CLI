@@ -45,60 +45,59 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_unicode_brace_escapes() used for Rust string literals: escapes backslash, double-quote, and control characters as \\u{hex}. _item_literal enforces numeric types. _check_arg_size bounds length."
+      "preuve": "_unicode_brace_escapes() escapes backslash, double-quote, and control chars for Rust strings. String args go through _quote_string(value, 'rust'). Numeric and list types use repr() or structured literals."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "All subprocess.run() calls use argument lists (no shell=True): `compile_argv = _resolve_program([\"rustc\", tmp_src, \"-o\", tmp_bin])` and `subprocess.run(compile_argv, ...)` and `subprocess.run(_resolve_program([tmp_bin]), ...)`"
+      "preuve": "subprocess.run(compile_argv, ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True anywhere. _resolve_program resolves full path."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "User-supplied string arguments are written as Rust string literals inside the source code, not passed as command-line arguments. The only argv elements are the fixed compiler path and known flags."
+      "preuve": "Arguments to Rust functions are injected as source code literals (not as command-line args). The compiled binary takes no arguments — it only prints the result of the call_expr embedded at compile time."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "The reverse_string Rust function likely expects a &str argument but the generated call passes a quoted string literal; the Rust source signature shows `&str`. The _to_literal() function for strings calls _unicode_brace_escapes() which produces a &str-compatible string literal. This is correct — no actual bug.",
+      "description": "The utils_is_prime and utils_factorial tools accept Python int (arbitrary precision), but the Rust functions expect u64 (unsigned 64-bit). A negative integer or a value > 2^64-1 passed by the LLM will produce a Rust compilation error rather than a clean validation error. This is a minor UX issue since the error is returned as a string, not a crash.",
       "severite": "mineur",
-      "critere": "fidelity",
-      "extrait_code": "call_expr = \"reverse_string(\" + call_args + \")\"",
+      "critere": "robustness",
+      "extrait_code": "def check_is_prime(\n    n: int,\n) -> str:",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _compile_and_run() helper is shared by all four tools, _to_literal()/_quote_string()/_arg_literal()/_item_literal() form a coherent escaping subsystem, and the OAuth infrastructure is cleanly separated in _build_http_app(). No duplicate logic, no competing mechanisms. This is firmly in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete and all tools share the same compile-and-run mechanism that is correctly parameterised per tool. 9-10 band.",
-    "auth": "All dynamic security tests pass: token from header only, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. No token passthrough (not applicable). Full OAuth 2.0 + PKCE with RFC 9728 /.well-known/oauth-protected-resource endpoint and WWW-Authenticate with resource_metadata. No gaps visible. 9-10 band.",
-    "docs": "Docstrings are clear, accurate and name the Rust types (u64, f64). Args and return values are described. The only minor observation is that readOnlyHint=False on purely computational tools may puzzle users, but this is intentional per rule 22. Prompts are relevant and well-formed. 8-9 band.",
-    "fidelity": "All parameter types match the source: n as int (u64), s as str (&str), numbers as list[float] (&[f64]). The list form ('&[', ']', 'float', False) correctly maps &[f64]. String literals use Rust-correct escaping. No type or location mismatches. 9-10 band.",
-    "robustness": "Explicit timeouts on subprocess calls (compile: 30s, run: 10s), bounded argument size (_MAX_ARG_CHARS), Rust literals properly escaped via _unicode_brace_escapes(), no shell, no option injection, _ListValueError catches malformed list inputs. Warmup thread prevents first-call timeouts. 9-10 band."
+    "structure": "The server is well-structured with a single shared _compile_and_run helper factoring out all compilation logic, _to_literal/_quote_string/_arg_literal/_item_literal for safe literal generation, and clean separation of OAuth/auth infrastructure. No competing mechanisms or repeated logic per tool.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list. Full coverage with no unjustified exclusions.",
+    "auth": "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience and expiry checked (confirmed by dynamic tests), token from Authorization header only, all MCP routes authenticated, login page escaped, origin validated. No passthrough (non-applicable for codebase server).",
+    "docs": "Every tool has a clear, faithful docstring with Args and Returns sections. Tool purposes are described accurately. Missing annotations are not a concern (present on every tool). Minor point: return type description 'Result of the Rust function.' is generic but acceptable.",
+    "fidelity": "Parameter types faithfully reflect the source: n: int for u64, s: str for &str, numbers: list[float] for &[f64]. The list form ('&[', ']', 'float', False) correctly maps to the Rust slice. String args use _quote_string(..., 'rust') which is correct. The minor gap is that u64 constraints (unsigned, 64-bit max) are not enforced at the Python level.",
+    "robustness": "Literals are properly escaped for Rust via _unicode_brace_escapes. No shell is used. No option injection path. Timeouts are set (30s compile, 10s run). Input size is bounded by _MAX_ARG_CHARS. Warmup mechanism handles first-run latency. The only minor gap is that negative integers or oversized integers for u64 params produce Rust compilation errors rather than clean Python-level validation messages."
   },
   "scores_par_critere": {
     "structure": 9.5,
-    "coverage": 9.5,
+    "coverage": 10.0,
     "auth": 9.5,
     "docs": 8.5,
-    "fidelity": 9.5,
-    "robustness": 9.5
+    "fidelity": 8.5,
+    "robustness": 8.5
   },
-  "score_global": 9.3,
+  "score_global": 9.1,
   "points_forts": [
-    "Excellent code factoring: a single _compile_and_run() helper shared by all tools eliminates duplication and simplifies maintenance.",
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 /.well-known/oauth-protected-resource, audience validation, single-use codes, refresh token rotation, and rate limiting.",
-    "Comprehensive Rust literal escaping via _unicode_brace_escapes() with _check_arg_size() bounding, preventing code injection and resource exhaustion.",
-    "Toolchain warmup thread prevents first-call timeouts on cold machines, with a user-friendly hint message.",
-    "All dynamic security tests passed: token header only, all MCP routes authenticated, login page XSS-safe, origin validated, audience and expiry checked.",
-    "Full coverage: all 4 source operations exposed with correct parameter types matching the Rust signatures (u64, &str, &[f64])."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry validation, origin validation, and login page escaping — all confirmed by dynamic security tests.",
+    "Excellent factoring: a single _compile_and_run helper shared by all 4 tools avoids code repetition, with well-structured literal escaping helpers specifically tailored for Rust (CWE-94 prevention).",
+    "Full 4/4 operation coverage with no unjustified exclusions.",
+    "Robust subprocess handling: no shell, full path resolution via _resolve_program, explicit timeouts, warmup mechanism for first-run Rust compilation latency.",
+    "Input size bounding (_MAX_ARG_CHARS), clean error propagation, and read-only mode support with appropriate messaging."
   ],
   "ameliorations_prioritaires": [
-    "Consider documenting in the tool descriptions that each call recompiles the Rust source (no cache), so users understand the latency per call.",
-    "Minor: add a note in docstrings that n (u64) must be non-negative and within u64 range, since Python int is unbounded and Rust will overflow or panic on very large values."
+    "Add Python-level validation for u64 parameters (n in is_prime and factorial): reject negative integers and integers exceeding 2^64-1 with a clear error message before attempting compilation, rather than surfacing a Rust compilation error.",
+    "Consider enriching the Returns documentation for each tool to describe the actual output format (e.g., 'true' or 'false' for is_prime, a numeric string for factorial/sum_list, reversed string for reverse_string) rather than the generic 'Result of the Rust function.'"
   ],
-  "verdict_beta": "This is a high-quality MCP server generation. All 4 Rust utility functions are correctly exposed with proper type mappings, Rust-safe literal escaping, and a well-factored shared compile-and-run infrastructure. The OAuth 2.0 + PKCE security layer is complete and all dynamic security tests pass. The server is production-ready with only cosmetic improvement opportunities.",
+  "verdict_beta": "High-quality generated MCP server for Rust utility functions. The OAuth/security infrastructure is comprehensive and all dynamic security tests pass. Full operation coverage, well-factored code, and proper Rust literal escaping. Only minor gaps: u64 range is not validated at the Python level (negative/oversized inputs reach rustc rather than being caught early), and return value descriptions are generic. Ready for production use with the minor improvements noted.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -115,12 +114,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on codebase tools is correct per rule 22, but utils_is_prime and utils_factorial are purely computational read-only operations whose names begin with a read/compute verb. However, per rule 22, codebase tools are never marked read-only since the server cannot see side effects — this is deliberate and not a bug.",
+      "description": "readOnlyHint=False on all 4 tools (is_prime, factorial, reverse_string, sum_list). Per rule 22, codebase tools are never marked read-only since the server cannot see the side effects of the code it runs. This is deliberate and correct — not a bug.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     },
     {
       "field": "ameliorations_prioritaires",
-      "description": "The readOnlyHint=False on all tools may cause MCP clients to request confirmation even for purely computational operations like is_prime or factorial — consider whether this is desirable UX in practice (though it is correct per the codebase rules).",
+      "description": "The MCP_READ_ONLY=1 mode removes all tools (since all are readOnlyHint=False for codebase tools); the warning message is good but could also suggest using a filtering approach by function name prefix for read-only-safe codebase tools.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -130,26 +129,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 9.1,
     "scores_par_critere": {
       "structure": 9.5,
-      "coverage": 9.5,
+      "coverage": 10.0,
       "auth": 9.5,
       "docs": 8.5,
-      "fidelity": 9.5,
-      "robustness": 9.5
+      "fidelity": 8.5,
+      "robustness": 8.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 59132,
-  "chars_evaluated": 59132,
+  "chars_total": 60117,
+  "chars_evaluated": 60117,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24864,
-    "output_tokens": 2083,
+    "input_tokens": 25117,
+    "output_tokens": 2029,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

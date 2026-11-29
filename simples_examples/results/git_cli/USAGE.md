@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -784,9 +791,9 @@ Update remote refs along with associated objects
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `create_and_commit_changes`: Create a new commit with staged changes and a commit message.
-  - `sync_branch_with_remote`: Fetch the latest changes from a remote repository and merge them into the current branch.
-  - `review_recent_changes`: View recent commits and understand what has changed in the repository.
+  - `create_feature_branch`: Create a new feature branch from the current branch and switch to it.
+  - `commit_and_push_changes`: Stage changes, commit with a message, and push to the remote repository.
+  - `review_recent_commits`: View recent commit history and details to understand what has changed.
 
 ### Size of the tool list
 
@@ -799,7 +806,7 @@ Why it matters: the MCP client puts the full tool list in the LLM's context, **w
 - raises the cost of each message for the user (the list's tokens are billed every time);
 - sometimes exceeds the limit of clients that accept only a limited number of tools.
 
-To shorten it, turn off the tools you do not need by generating the server again in `semi` mode (tools chosen one by one).
+To shorten it, generate the server again with `--include-commands` (only some subcommands, for example `--include-commands status,log,diff`; `remote_add` for a nested one, `remote` for it and its own) or `--exclude-commands` to remove some; an exclusion always wins. The same settings exist in `mcp-forge.yaml` (`include_commands`, `exclude_commands`).
 
 ### Operations not generated
 
@@ -824,6 +831,8 @@ To shorten it, turn off the tools you do not need by generating the server again
 A client that can call a command able to run any program can run its own code on this machine. The generator leaves out:
 - the options whose long name runs another program, or sets hooks, a configuration or the repository folder (`--exec`, `--upload-pack`, `--receive-pack`, `--template`, `--config`, `--separate-git-dir`, `--editor`, `--pager`, `--ssh-command`…);
 - the whole command when one of its forms takes a program to run as an argument (`git bisect run <cmd>`, `docker run IMAGE COMMAND`): its positional arguments are free words, any of them could become that form.
+
+`--include-commands` does not bring them back. To expose only the subcommands you need, which is safer than this list of names, generate the server again with `--include-commands`.
 
 Commands left out:
 - `git bisect` (argument `cmd`): one of its forms runs a program given as an argument

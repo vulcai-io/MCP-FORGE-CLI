@@ -45,51 +45,78 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "non_applicable",
-      "preuve": "No generated source code; this is an HTTP API wrapper (website scraper). No code literals are assembled."
+      "preuve": "HTTP API wrapper (website scraper): no generated source code, no shell commands, no literals injected into code."
     },
     {
       "point": "no_shell",
       "statut": "non_applicable",
-      "preuve": "No subprocess or shell calls in the code. Pure HTTP client using httpx."
+      "preuve": "No subprocess or os.system calls in the code. HTTP API wrapper only."
     },
     {
       "point": "no_option_injection",
       "statut": "non_applicable",
-      "preuve": "No command-line tool invocations. No option injection surface exists."
+      "preuve": "No command-line tool invocations. HTTP API wrapper only."
     }
   ],
-  "bugs_critiques": [],
+  "bugs_critiques": [
+    {
+      "description": "The tool function `get_wiki_by_slug_2` calls `BASE_URL.rstrip(\"/\") + \"/wiki/OS/2\"`. The path `/wiki/OS/2` contains a literal slash in the page name 'OS/2'. Because `follow_redirects=False` is used and no path encoding is applied, this URL will be sent as-is to Wikipedia. Wikipedia typically handles this correctly (the slash is a real path separator there, not a path parameter), so this is a characteristic of the source spec rather than a generator bug. This is at most a minor fidelity note as the spec itself declares this fixed path.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "fidelity",
+      "extrait_code": "url = BASE_URL.rstrip(\"/\") + \"/wiki/OS/2\"",
+      "origine": "source",
+      "element_source": {
+        "tool": "get_wiki_os_2",
+        "sorte": "chemin",
+        "parametre": null,
+        "valeur": "/wiki/OS/2"
+      },
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    },
+    {
+      "description": "The `get_wiki_wikipedia_manual_of_style_words_to_watch` tool Python function is named `get_wiki_by_slug` (same as the MCP tool name `get_wiki_by_slug` for a different tool). Although Python allows multiple functions with the same name (the second definition overwrites the first at module scope), here they are registered as different MCP tools with different names, so the registration is fine. However, the Python function name `get_wiki_by_slug` is reused and the later definition `get_wiki_by_slug_4` shadows the earlier one at the module level — this is a minor code clarity issue but does not affect runtime behavior since the tools are registered via decorators before the name is reused.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "structure",
+      "extrait_code": "def get_wiki_by_slug() -> str:",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    }
+  ],
   "justifications_par_critere": {
-    "structure": "The code is well-factored with shared helpers (_fetch, _visible_text, _untrusted, _path_value) reused consistently across all tools. OAuth/auth infrastructure is cleanly separated in _build_http_app(). No competing mechanisms or duplicated logic. Minor: `_request_token` ContextVar is set up but unused by the tools (they don't need it since they use a fixed bearer token), which is harmless.",
-    "coverage": "All 10 operations from the source spec are exposed as working tools. The generic slug-based tools (get_wiki_by_slug, get_wiki_special_whatlinkshere_by_slug, etc.) provide broad coverage. Fixed-path tools are complemented well. No operations missing.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with all security checks confirmed by dynamic tests: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough. RFC 9728 metadata endpoint present. No gaps found.",
-    "docs": "Every tool has a clear description, parameter explanations, and return value documentation. Prompts are well-described with example slugs. Tool titles are present. Minor: some tool descriptions could flag that content is from an external site, but the _untrusted wrapper handles this programmatically.",
-    "fidelity": "All 10 tools correctly implement their source spec methods (all GET), paths, and parameter locations (query vs path). Optional query parameters use the correct filtering pattern. Path parameters use _path_value() for proper encoding. Types match the spec. Tool annotations are present and consistent per the tool facts.",
-    "robustness": "Comprehensive robustness: redirect-following is bounded and origin-pinned (_RedirectRefused), external content is stripped of hidden text (anti-prompt-injection), bounded by MCP_MAX_CONTENT_CHARS, wrapped in _untrusted markers, explicit 30s timeouts, error responses properly handled, _path_value prevents path traversal. No injection surfaces."
+    "structure": "The server is well-structured with clean factored helpers (_fetch, _visible_text, _untrusted, _path_value), consistent error handling per tool, a single OAuth mechanism, and clear separation of concerns. The minor issue is that the Python function name `get_wiki_by_slug` is reused across two tool definitions (the second being `get_wiki_by_slug_4`), which is a harmless redundancy in naming. This places it in the 7-8 band.",
+    "coverage": "All 10 operations from the source spec are exposed as working tools, covering search, fixed-path pages, parameterized slug endpoints, and the main Python article. No operations are missing or stubbed. This places it in the 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked, no token passthrough. The OAuth 2.0 + PKCE implementation is complete and conformant. RFC 9728 metadata endpoint is present at `/.well-known/oauth-protected-resource/mcp`. This places it in the 9-10 band.",
+    "docs": "All tools have clear, accurate descriptions with parameter and return documentation. The prompts are well-described and reference valid tools. No destructive actions exist requiring warnings. Minor: some tool descriptions could be slightly more specific about return format, but overall quality is high. This places it in the 7-8 band.",
+    "fidelity": "All HTTP methods, paths, and parameter locations match the source spec exactly. Path parameters use `_path_value()` for safe encoding. The fixed-path tools correctly hardcode their URLs. The `/wiki/OS/2` path with a literal slash is reproduced faithfully from the spec. Types and locations are correct throughout. This places it in the 9-10 band.",
+    "robustness": "External content is wrapped with `_untrusted()` (bounded, delimited, with untrusted-data markers), redirect following is limited to same-origin with a 5-redirect cap, hidden elements are stripped from HTML to prevent prompt injection, path parameters are percent-encoded with `_path_value()`, timeouts are set on all requests. No injection paths exist. This places it in the 9-10 band."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 8.0,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.5,
+    "docs": 8.0,
+    "fidelity": 9.0,
     "robustness": 9.5
   },
-  "score_global": 9.3,
+  "score_global": 9.0,
   "points_forts": [
-    "Excellent security posture: all dynamic security tests passed — token header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked, no token passthrough.",
-    "Robust external content handling: _visible_text() strips hidden elements (anti-prompt-injection), _untrusted() wraps content with random tokens and length bounds (OWASP MCP06 compliant).",
-    "Safe redirect following: _fetch() limits to 5 redirects and enforces same-origin policy, preventing SSRF to other sites.",
-    "Path traversal prevention: _path_value() percent-encodes path segments and rejects '', '.', '..' values.",
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, SSRF-protected CIMD fetching, stateless signed tokens, and refresh token rotation.",
-    "All tools consistently use shared helper functions (no copy-paste logic per tool), well-factored and maintainable codebase."
+    "Excellent security posture: all dynamic security tests pass, complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry checking, origin validation, and login page escaping.",
+    "Strong protection against prompt injection from external content: _untrusted() wraps all Wikipedia responses with delimiters, length bounds (MCP_MAX_CONTENT_CHARS), and explicit untrusted-data warnings.",
+    "Thorough anti-prompt-injection measures in _visible_text(): removes scripts, styles, hidden elements (display:none, visibility:hidden, aria-hidden) before returning content to the LLM.",
+    "Safe redirect handling: _fetch() enforces same-origin redirect policy with a 5-redirect cap, preventing SSRF via open redirects.",
+    "Clean _path_value() helper prevents path traversal (refuses '', '.', '..') and percent-encodes path parameters with no safe characters.",
+    "Complete tool coverage: all 10 source operations are exposed as working, well-documented tools with correct annotations."
   ],
   "ameliorations_prioritaires": [
-    "The _request_token ContextVar is initialized and set in _AuthMiddleware but never read by any tool function — minor dead code that could be removed for clarity.",
-    "Tool descriptions could explicitly mention that content is retrieved from Wikipedia (an external, potentially untrusted source), though the _untrusted() wrapper already handles this programmatically.",
-    "Consider adding MCP tool annotations hints in docs about which tools are slug-based vs fixed-path, to help LLMs choose the right tool more efficiently."
+    "The Python function name `get_wiki_by_slug` is reused for two different tool implementations (the fixed-path Manual of Style tool and later the parameterized slug tool as `get_wiki_by_slug_4`). Use unique function names throughout to avoid confusion and potential shadowing issues.",
+    "The `/wiki/OS/2` path includes a literal slash in the page name which is reproduced verbatim from the spec — consider documenting this known case in a comment since the slash could be misread as a path separator.",
+    "Minor: tool annotations use generic titles like 'Get wiki by slug 2', 'Get wiki by slug 3' for the fixed-path tools — more descriptive titles (e.g., 'Get OS/2 article') would improve discoverability."
   ],
-  "verdict_beta": "High-quality MCP server generation. All security checks pass dynamically, the OAuth/PKCE implementation is complete and conformant, external content is properly sandboxed against prompt injection, and the tool coverage is complete. The code is well-structured with shared helpers and no critical defects. Ready for production use with appropriate environment configuration (MCP_SERVER_TOKEN, OAUTH_ALLOWED_REDIRECT_HOSTS).",
+  "verdict_beta": "This is a high-quality, production-ready MCP server wrapping Wikipedia's Python-related content. Security is excellent across all dimensions, with a complete OAuth 2.0 + PKCE implementation, robust prompt-injection defenses, and all dynamic security tests passing. Full coverage of all 10 source operations with correct parameter handling. Only minor issues exist: a reused Python function name and generic tool annotation titles. Recommended for production use with the noted minor cleanups.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -104,18 +131,18 @@
     "bugs_contredits": 0
   },
   "defauts_hors_note": {
-    "source": 0,
+    "source": 1,
     "utilisateur": 0
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 9.0,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 8.0,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
-      "fidelity": 9.5,
+      "docs": 8.0,
+      "fidelity": 9.0,
       "robustness": 9.5
     }
   },
@@ -123,12 +150,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 59579,
-  "chars_evaluated": 59579,
+  "chars_total": 60678,
+  "chars_evaluated": 60678,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 25562,
-    "output_tokens": 1648,
+    "input_tokens": 25923,
+    "output_tokens": 2311,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

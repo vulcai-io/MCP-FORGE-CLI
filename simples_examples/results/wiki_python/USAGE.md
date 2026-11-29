@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -193,32 +200,32 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `get_w_index_php`
 
-Search Wikipedia articles or retrieve a specific article by title. Use this to find information on Wikipedia topics.
+Search Wikipedia articles or retrieve a specific article by title. Use this to find information on Wikipedia topics or access pages by their exact title.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `search` | `str | None` | — | Search query to find Wikipedia articles |
-| `title` | `str | None` | — | Specific Wikipedia article title to retrieve |
+| `title` | `str | None` | — | Exact Wikipedia article title (e.g. 'Albert Einstein', 'World War II') |
 
 ### `get_wiki_wikipedia_manual_of_style_words_to_watch`
 
-Retrieve Wikipedia's manual of style page on words to watch. Use this to understand Wikipedia's editorial guidelines for word usage.
+Retrieve the Wikipedia Manual of Style page about words to watch. Use this for guidance on proper Wikipedia writing conventions and terminology.
 
 ### `get_wiki_os_2`
 
-Retrieve the Wikipedia article about OS/2 operating system. Use this to learn about OS/2 history, features, and technical details.
+Retrieve the Wikipedia article about OS/2 operating system. Use this to access the full article content on OS/2.
 
 ### `get_wiki_help_cite_errors_cite_error_references_missing_key`
 
-Retrieve Wikipedia's help page on citation errors related to missing reference keys. Use this to understand how to fix citation formatting issues.
+Retrieve the Wikipedia help page about citation errors and missing reference keys. Use this for guidance on fixing citation and reference issues in articles.
 
 ### `get_wiki_by_slug`
 
-Retrieve any Wikipedia page by its URL slug identifier. Use this for direct access to specific articles, portals, or Wikipedia namespace pages.
+Retrieve any Wikipedia article by its page identifier. Use this to access specific Wikipedia pages like Main_Page, Wikipedia:Contents, or Portal:Current_events.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `slug` | `str` | ✅ | Wikipedia page identifier (e.g. 'Main_Page', 'Wikipedia:Contents', 'Portal:Current_events') |
+| `slug` | `str` | ✅ | Wikipedia page identifier under /wiki/ path (e.g. 'Main_Page', 'Wikipedia:Contents', 'Portal:Current_events') |
 
 ### `get_wiki_special_whatlinkshere_by_slug`
 
@@ -226,23 +233,23 @@ Retrieve pages that link to a specific wiki page. Use this to find all reference
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `slug` | `str` | ✅ | Wiki page identifier (e.g. Python_(programming_language)). Underscores replace spaces; parentheses preserved for disambiguation. |
+| `slug` | `str` | ✅ | Wiki page identifier in URL format (e.g., Python_(programming_language)) |
 
 ### `get_wiki_special_recentchangeslinked_by_slug`
 
-Retrieve recent edits to pages that link to or are linked from a specific wiki page. Use this to track activity related to a given article.
+Retrieve recent edits to pages linked from a specific wiki article. Use this to monitor recent activity related to a topic.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `slug` | `str` | ✅ | Wiki page identifier (e.g. Python_(programming_language)). Underscores replace spaces; parentheses preserved for disambiguation. |
+| `slug` | `str` | ✅ | Wiki page identifier in URL format (e.g., Python_(programming_language)) |
 
 ### `get_wiki_special_editpage_by_slug`
 
-Retrieve the edit form or source content for a wiki page. Use this to access template code or page source for modification.
+Retrieve the editable source code or markup of a wiki page or template. Use this to view and analyze page formatting and structure.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `slug` | `str` | ✅ | Wiki page or template identifier (e.g. Template:Python_sidebar or Python_(programming_language)). Underscores replace spaces; parentheses preserved for disambiguation. |
+| `slug` | `str` | ✅ | Wiki page or template identifier in URL format (e.g., Template:Python_sidebar, Python_(programming_language)) |
 
 ### `get_wiki_special_booksources_by_slug`
 
@@ -250,22 +257,22 @@ Retrieve book information and purchase links for a given ISBN. Use this to find 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `slug` | `str` | ✅ | ISBN identifier (e.g. 978-1-59059-881-8). Standard ISBN-10 or ISBN-13 format. |
+| `slug` | `str` | ✅ | ISBN identifier in standard format (e.g., 978-1-59059-881-8) |
 
 ### `get_wiki_python_programming_language`
 
-Retrieve the main Wikipedia article for Python (programming language). Use this to access comprehensive information about the Python programming language.
+Retrieve the main Wikipedia article about Python programming language. Use this to access comprehensive information about Python.
 
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `research_python_programming`: Get comprehensive information about Python programming language and related Wikipedia articles.
-  - `find_article_backlinks`: Find all Wikipedia articles that link to a specific page.
-  - `access_article_source`: View the edit source and templates for a Wikipedia article.
+  - `research_python_topic`: Search Wikipedia for information about a Python-related topic and get comprehensive details.
+  - `find_article_backlinks`: Discover which Wikipedia articles link to a specific page.
+  - `review_article_formatting`: View the source code and markup structure of a Wikipedia article to understand its formatting.
 
 ### Size of the tool list
 
-This server exposes **10 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **8 KiB**, or **~1.9k tokens** (estimate, about 4 characters per token).
+This server exposes **10 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **7 KiB**, or **~1.8k tokens** (estimate, about 4 characters per token).
 
 Why it matters: the MCP client puts the full tool list in the LLM's context, **with every message**. A list that is too long:
 

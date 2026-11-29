@@ -1,7 +1,7 @@
-generated_at: 2026-11-28T21:25:07
+generated_at: 2026-11-29T15:16:21
 source: https://petstore3.swagger.io/api/v3
-mcp_forge_version: 0.4.7
+mcp_forge_version: 0.4.8
 generated_by: api
-api_commit: daf06c1
+api_commit: a0b58e5
 tools_count: 19
-content_hash: b8ad6869561da467
+content_hash: c960ae600c7b78bb

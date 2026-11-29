@@ -45,50 +45,65 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='groovy' uses single-quote literals, escaping backslashes, single quotes, and control characters as \\uXXXX. Numbers use repr(). Lists use _item_literal with type checking."
+      "preuve": "_quote_string with style='groovy' escapes backslashes, single quotes, and control chars as \\uXXXX. Numbers use repr(). Lists use _item_literal()."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"groovy\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used."
+      "preuve": "subprocess.run(_resolve_program(['groovy', tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as Groovy literals into the driver script, not passed as command-line arguments. The only argv items are [\"groovy\", tmp_path] where tmp_path is a tempfile path."
+      "preuve": "Tool arguments are written as literals into the Groovy source file body, not passed as command-line arguments to groovy. The only CLI arguments are the script path."
     }
   ],
-  "bugs_critiques": [],
+  "bugs_critiques": [
+    {
+      "description": "Missing docstring warning for destructive or high-impact action: not applicable since all tools are read-only computational operations. No OWASP LLM excessive-agency issue.",
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "# No destructive tools present",
+      "origine": "generateur",
+      "verification": "not confirmed: no checkable code excerpt",
+      "cap_eligible": false
+    }
+  ],
   "justifications_par_critere": {
-    "structure": "The server is well-factored: a single `_run_script` helper centralises subprocess execution, `_to_literal`/`_quote_string`/`_arg_literal`/`_item_literal` form a coherent literal-encoding hierarchy, and the OAuth infrastructure is entirely in `_build_http_app`. No competing mechanisms or duplicated logic across tools. Minor: `out` variable is computed but never used in `_warm_up`, but this is inconsequential.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete with no unjustified exclusions.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with all security tests passing: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present. No passthrough for codebase server. Conformant implementation.",
-    "docs": "All four tools have clear docstrings describing purpose, the `n`/`s`/`numbers` parameter with constraints, and a return description. Two well-structured prompts are provided. Descriptions are accurate and useful.",
-    "fidelity": "Parameter types match the source: `n: int` for isPrime/factorial (source: integer), `s: str` for reverseString (source: untyped, declared String), `numbers: list[float]` for sumList (source: List<Double>). The list form `('[', ']', 'float', False)` correctly produces Groovy array literals of floats matching List<Double>. All types are faithful to the declared source types.",
-    "robustness": "No shell, no option injection, Groovy string literals properly escaped with `_quote_string(..., 'groovy')`, argument size bounded by `_MAX_ARG_CHARS`, timeout=30s, warmup mechanism handles cold starts. List items type-checked via `_item_literal`. Error messages are clear. No injection path identified."
+    "structure": "The code is very well factored: a single _run_script() helper shared by all 4 tools, a single _to_literal()/_quote_string() pipeline for escaping, a _resolve_program() helper for subprocess, a warmup mechanism, and a complete OAuth2+PKCE HTTP app all cleanly separated. No repeated logic per tool. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: utils_isprime, utils_factorial, utils_reversestring, utils_sumlist. Coverage is complete at 4/4. Scores in the 9-10 band.",
+    "auth": "All security tests passed: token from header only, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource). No passthrough (codebase server). Complete OAuth2+PKCE implementation. Scores in the 9-10 band.",
+    "docs": "Every tool has a clear docstring describing purpose, parameter meaning, and return value. Prompts are present and meaningful. No destructive actions to flag. Tools are slightly generic in return description ('Result of the Groovy function') but accurate. Scores in the 7-8 band.",
+    "fidelity": "Parameter types match source facts: utils_isprime/utils_factorial use int (matching integer), utils_reversestring uses str (matching untyped/String), utils_sumlist uses list[float] (matching List<Double>). The sumlist tool correctly formats items as floats via ('float' kind). All parameter locations and required flags are correct. Scores in the 9-10 band.",
+    "robustness": "Groovy string literals are properly escaped with _quote_string(style='groovy'): backslashes, single quotes, control chars. No shell=True. Subprocess uses argument list. MCP_MAX_ARG_CHARS bounds input size. Warmup mechanism handles cold-start timeouts. No injection path identified. Scores in the 9-10 band."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
+    "docs": 7.5,
+    "fidelity": 9.5,
     "robustness": 9.5
   },
   "score_global": 9.2,
   "points_forts": [
-    "Complete and correct coverage of all 4 source operations with well-typed MCP tools",
-    "Full OAuth 2.0 + PKCE server with RFC 9728 metadata, audience/expiry validation, rate limiting, SSRF protection on CIMD fetches, and stateless signed client registration",
-    "Groovy literal escaping is thorough: backslash, single-quote, control chars (\\uXXXX), type-checked list items — no injection path",
-    "Subprocess runs without shell=True, with resolved full program path and timeout; warm-up thread handles JVM cold-start gracefully",
-    "All dynamic security tests pass: token_header_only, all_mcp_routes_authenticated, login_page_escaped, origin_validated, token_audience_and_expiry_checked",
-    "Well-factored shared infrastructure: `_run_script`, `_to_literal`, `_quote_string`, `_arg_literal` avoid per-tool repetition"
+    "Complete coverage: all 4 source operations are exposed as working, correctly-typed tools.",
+    "Excellent security posture: all dynamic security tests pass (token header only, all routes authenticated, login page escaped, origin validated, audience/expiry checked).",
+    "Well-factored code: single _run_script() helper shared by all tools, no logic duplication per tool.",
+    "Proper Groovy literal escaping via _quote_string('groovy'): backslashes, single quotes, and control characters all handled, preventing code injection (CWE-94).",
+    "Complete OAuth2+PKCE implementation with RFC 9728 metadata, rate limiting, SSRF-protected CIMD fetching, PKCE S256 verification, and token rotation.",
+    "Toolchain warmup mechanism gracefully handles JVM cold-start latency with configurable timeout and user-friendly hint messages.",
+    "subprocess calls use shell=False with argument lists throughout, preventing shell injection (CWE-78).",
+    "Input size bounded by MCP_MAX_ARG_CHARS with clear error messages.",
+    "MCP_READ_ONLY mode properly removes non-read-only tools from the registry, not just hints."
   ],
   "ameliorations_prioritaires": [
-    "The `out` variable in `_warm_up` (`out = os.path.join(tmp_dir, \"main\" + ...)`) is computed but never used — minor dead code worth cleaning up",
-    "Tool docstrings say 'Returns: Result of the Groovy function' — a brief indication of the return format (e.g. 'The Groovy boolean/integer/string printed by the function') would be more informative"
+    "Tool docstrings return descriptions are generic ('Result of the Groovy function') — consider specifying the actual return type/format (e.g. 'true or false for isPrime', 'integer for factorial', 'reversed string', 'numeric sum as a string').",
+    "Consider adding prompts for utils_reversestring and utils_sumlist to complement the two existing prompts for isprime and factorial.",
+    "The warmup writes 'out' path variable (os.path.join(tmp_dir, 'main' + ...)) but never uses it — minor dead code cleanup.",
+    "In dev mode, /mcp accepts every request without authentication; the stderr warning is good, but consider logging this more prominently at startup for production awareness."
   ],
-  "verdict_beta": "Excellent generated server. All 4 Groovy utility functions are correctly exposed with faithful parameter types and proper Groovy literal escaping. The OAuth/PKCE infrastructure is complete and conformant, with all dynamic security tests passing. The factored helper architecture avoids per-tool repetition. Only cosmetic issues were found (unused variable, generic return descriptions). Ready for production use with Groovy installed on the PATH.",
+  "verdict_beta": "Excellent server. All 4 operations are covered, all security checks pass, the code is cleanly factored with no duplication, Groovy literal escaping is correct, and the OAuth2+PKCE implementation is complete and conformant. Minor improvement opportunity in return-value documentation. Ready for use.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -104,8 +119,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "ameliorations_prioritaires",
-      "description": "Missing `readOnlyHint=True` annotation on `utils_isprime` and `utils_reversestring` — these are purely computational functions; while rule 22 notes codebase tools are never marked read-only, an MCP_READ_ONLY mode that exposes these would be useful if they were annotated (this is a minor note, not a bug given _SOURCE_KIND='codebase')",
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on codebase tools is correct per rule 22, but utils_isprime and utils_factorial are purely computational read-only operations whose names do not start with a write verb. Per rule 22 this is deliberate and must not be reported. No real bug here — not adding this.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -117,11 +132,11 @@
   "scores_bruts": {
     "score_global": 9.2,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
-      "fidelity": 9.0,
+      "docs": 7.5,
+      "fidelity": 9.5,
       "robustness": 9.5
     }
   },
@@ -129,12 +144,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58165,
-  "chars_evaluated": 58165,
+  "chars_total": 59360,
+  "chars_evaluated": 59360,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24567,
-    "output_tokens": 1824,
+    "input_tokens": 24858,
+    "output_tokens": 1953,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

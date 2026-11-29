@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,23 +199,23 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `utils_isprime`
 
-Determine whether a number is prime. Use this to check if an integer has exactly two divisors (1 and itself).
+Determine whether a number is prime. Use this to validate if a given integer has exactly two distinct positive divisors.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | The number to test for primality. Must be a positive integer. |
+| `n` | `int` | ✅ | The integer to check for primality. Must be a positive integer. |
 
 ### `utils_factorial`
 
-Calculate the factorial of a non-negative integer. Use this to compute n! (the product of all positive integers from 1 to n).
+Compute the factorial of a non-negative integer. Use this to find the product of all positive integers less than or equal to a given number.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | Non-negative integer for which to compute the factorial. Must be >= 0. |
+| `n` | `int` | ✅ | The non-negative integer for which to calculate the factorial. |
 
 ### `utils_reversestring`
 
-Reverse the character sequence of a string. Use this to invert the order of characters in text.
+Reverse the character order of a string. Use this to invert the sequence of characters in a text value.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -216,7 +223,7 @@ Reverse the character sequence of a string. Use this to invert the order of char
 
 ### `utils_sumlist`
 
-Calculate the sum of all numeric values in a list. Use this to aggregate numeric values into a single total.
+Calculate the sum of all numeric values in a list. Use this to aggregate numeric elements into a single total.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -225,8 +232,8 @@ Calculate the sum of all numeric values in a list. Use this to aggregate numeric
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `check_prime_numbers`: Determine which numbers in a list are prime.
-  - `compute_factorial_sum`: Calculate factorials for multiple numbers and sum the results.
+  - `validate_prime_number`: Check if a given integer is prime and confirm it has exactly two distinct positive divisors.
+  - `compute_factorial_sequence`: Calculate the factorial of a number and verify the result by summing intermediate products.
 
 ### Size of the tool list
 

@@ -45,79 +45,78 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_fortran_string() doubles quotes (no backslash in Fortran), control chars become achar(N), long strings split at 60 chars. _quote_string('fortran') is used for all string arguments."
+      "preuve": "_fortran_string() doubles quotes (no backslash in Fortran), control chars become achar(N), long strings split at 60 chars. _quote_string dispatches to it for style='fortran'."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(compile_argv, ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True, no shell argument."
+      "preuve": "subprocess.run(compile_argv, ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True, shell is not passed so defaults to False."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "User arguments are passed as Fortran literals inside the call_expr string embedded in generated source code, never as command-line arguments to gfortran or the binary."
+      "preuve": "User values are injected as Fortran literals inside the driver source, not as command-line arguments to gfortran. _resolve_program builds argv list without user input."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "utils_sum_list passes numbers as a plain list literal to Fortran (via _arg_literal with form=None), which calls _to_literal, producing a Python-repr list like [1.0, 2.0]. However, in the Fortran driver the array literal is used as a positional argument to SUM_LIST. Fortran does not accept Python-style bracket array constructors as actual arguments directly in a CALL/function reference in many contexts; the correct Fortran array constructor syntax is (/ 1.0, 2.0 /) or [1.0, 2.0]. The generator uses [1.0, 2.0] which is valid in Fortran 2003+, so this is not a crash. However count is passed as a separate integer literal which is correct. No bug here — mineur at most: the list literal form=None means no special handling, so numbers becomes the Python repr of a list, e.g. '[1.0, 2.0]'. _to_literal for a list produces '[1.0, 2.0]' which IS valid Fortran 2003 array constructor syntax. Retracting — not a real bug.",
+      "description": "utils_sum_list passes numbers as a list literal to Fortran using _arg_literal with form=None, which calls _to_literal. For a Python list, _to_literal produces a Fortran array constructor like [1.0, 2.0, 3.0]. However, the form parameter is None for all arguments, so no type-checking via _item_literal is applied — the list is serialised generically. This is minor since float values will typically serialise correctly via repr().",
+      "ligne": null,
       "severite": "mineur",
-      "critere": "fidelity",
+      "critere": "robustness",
       "extrait_code": "call_args = \", \".join(_arg_literal(_v, _f) for _v, _f in zip([numbers, count], [None, None]))",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     },
     {
-      "description": "The utils_reverse_string tool accepts parameter 's' as a Python str, but the Fortran source declares it as 'CHARACTER s' (a fixed-length character, not an allocatable string). Passing a long string or a multi-character string may work or fail depending on the actual Fortran declaration. The source type is 'untyped in the source', which means the generator cannot guarantee correctness. This is a mineur fidelity note since the Fortran CHARACTER type length is unknown.",
+      "description": "The utils_sum_list tool requires the caller to provide a 'count' parameter matching the length of the 'numbers' array. In Fortran, SUM_LIST takes REAL numbers(:) and INTEGER count. The LLM (or user) must keep these in sync manually — a mismatch will silently produce wrong results or a runtime error. A better design would derive count from len(numbers) automatically, but this faithfully mirrors the source signature.",
+      "ligne": null,
       "severite": "mineur",
-      "critere": "fidelity",
-      "extrait_code": "def reverse_string(\n    s: str,\n) -> str:",
+      "critere": "docs",
+      "extrait_code": "def sum_list(\n    numbers: list[float],\n    count: int,\n) -> str:",
       "origine": "generateur",
       "element_source": {
-        "tool": "utils_reverse_string",
-        "sorte": "type",
-        "parametre": "s",
-        "valeur": "untyped in the source"
+        "tool": "utils_sum_list",
+        "sorte": "obligatoire",
+        "parametre": "count",
+        "valeur": "INTEGER count"
       },
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true,
-      "origine_refusee": "source rejected: type illisible",
+      "origine_refusee": "source rejected: different required flag in the spec",
       "affirmation_spec": "claim about the spec not verified"
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single shared _compile_and_run helper factored out of all tools, clean separation of auth/OAuth infrastructure from tool logic, and no logic duplication per tool. All imports are at the top level. The code is in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete, placing this in the 9-10 band.",
-    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header (confirmed by dynamic test), every MCP route authenticated (confirmed), Origin validated (confirmed), login page escaped (confirmed), token audience and expiry checked (confirmed), RFC 9728 metadata endpoint present. No passthrough issues for codebase server. Auth is in the 9-10 band.",
-    "docs": "Every tool has a clear docstring with purpose, parameter descriptions, and return value. Prompts are well-described. No destructive actions to flag. Minor: return descriptions are generic ('Result of the Fortran function'). In the 8-9 band.",
-    "fidelity": "All 4 tools correctly map their Fortran function arguments. Types are faithfully represented (int->INTEGER, str->CHARACTER, list[float]->REAL array, int->INTEGER count). The CHARACTER type being 'untyped in source' is a minor source-level uncertainty. Fidelity is in the 8-9 band.",
-    "robustness": "_fortran_string correctly escapes Fortran string literals (doubling quotes, control chars as achar(N)), no shell used, _MAX_ARG_CHARS bounds input size, timeouts are set (30s compile, 10s run), errors are reported cleanly. No injection path found. In the 9-10 band."
+    "structure": "The server is well-factored: a single _compile_and_run helper shared by all 4 tools avoids code duplication, _fortran_string handles Fortran-specific escaping, _to_literal/_arg_literal are reusable, and the OAuth/HTTP infrastructure is cleanly separated in _build_http_app(). No redundant mechanisms or competing patterns.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). No operation is omitted and no stub tool is present.",
+    "auth": "All security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, Origin validated, token audience+expiry checked, RFC 9728 metadata at /.well-known/oauth-protected-resource/mcp, WWW-Authenticate carries resource_metadata, no token passthrough. Auth is fully conformant.",
+    "docs": "Every tool has a clear description, parameter descriptions and return value description. Prompts are sensible and reference existing tools. The only minor gap is that utils_sum_list does not warn callers that count must equal len(numbers), but this is a faithful reproduction of the source signature.",
+    "fidelity": "All 4 tools faithfully reproduce their Fortran source signatures: INTEGER n -> Python int, CHARACTER s -> Python str, REAL numbers(:) -> list[float], INTEGER count -> int. Parameter locations and types match the source facts. The count parameter is redundant from a Python perspective but correct per the Fortran source.",
+    "robustness": "No shell injection path: subprocess runs without shell=True, user values enter only as Fortran literals (properly escaped via _fortran_string). Input size is bounded by _MAX_ARG_CHARS. Timeouts are set (30s compile, 10s run). The only minor issue is that form=None for the numbers list in sum_list skips item-level type checking, but _to_literal handles lists safely via repr()."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.0,
-    "fidelity": 8.5,
-    "robustness": 9.5
+    "docs": 8.5,
+    "fidelity": 9.0,
+    "robustness": 9.0
   },
   "score_global": 9.2,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, PKCE S256 enforcement, and refresh token rotation — fully MCP-spec compliant.",
-    "Single shared _compile_and_run helper eliminates per-tool code duplication, with clean temp file management and mod directory isolation for concurrent calls.",
-    "Robust Fortran string escaping via _fortran_string() (quote doubling, achar() for control chars, 60-char line splitting) prevents code injection in generated Fortran source.",
-    "All 4 source operations are exposed as working tools with 100% coverage.",
-    "Dynamic security tests pass on all checked points: token header only, all routes authenticated, login page XSS-safe, Origin validation, token audience/expiry checked.",
-    "MCP_READ_ONLY mode, tool call logging (OWASP MCP08), and input size bounding (_MAX_ARG_CHARS) show production-grade hardening."
+    "Excellent code factoring: a single _compile_and_run helper shared across all tools eliminates duplication flagged in older generators.",
+    "Complete and conformant OAuth 2.0 + PKCE implementation: token from header only, audience validation, RFC 9728 metadata endpoint with WWW-Authenticate resource_metadata, Origin validation, rate limiting on OAuth endpoints.",
+    "Fortran-specific string escaping (_fortran_string) correctly handles the absence of backslash escapes by doubling quotes and using achar(N) for control characters — CWE-94 properly addressed.",
+    "No shell injection path: all subprocess calls use argument lists without shell=True; user data is injected only as Fortran source literals, never as command-line arguments.",
+    "Input size bounded by MCP_MAX_ARG_CHARS with a clear error message; timeouts set on both compilation (30s) and execution (10s)."
   ],
   "ameliorations_prioritaires": [
-    "Return descriptions are generic ('Result of the Fortran function') — consider including expected output format, type (integer, real, string) and example values for better LLM guidance.",
-    "The CHARACTER parameter 's' in utils_reverse_string has an untyped Fortran source declaration — adding a note about maximum string length in the docstring would help callers avoid potential truncation.",
-    "utils_sum_list could validate that len(numbers) >= count at the Python level before compilation to give a clearer error message than a Fortran runtime error.",
-    "Consider adding a prompt for utils_reverse_string and utils_sum_list to match the coverage of the existing prompts for is_prime and factorial."
+    "utils_sum_list could automatically derive 'count' from len(numbers) inside the tool body, eliminating the risk of caller-induced mismatch between the array and its declared size.",
+    "Tool docstrings could explicitly warn that utils_sum_list requires 'count' to exactly equal the length of the 'numbers' array, as a mismatch produces incorrect results or a Fortran runtime error."
   ],
-  "verdict_beta": "Excellent server. All 4 Fortran utility functions are correctly exposed, the OAuth/PKCE auth stack is fully MCP-spec conformant, Fortran literal escaping prevents code injection, and all dynamic security tests pass. Minor improvements are limited to documentation verbosity and an optional input pre-validation. Ready for production use with gfortran available on the host.",
+  "verdict_beta": "High-quality generated server. All 4 Fortran utility operations are correctly exposed, security infrastructure is complete and conformant, Fortran literal escaping is properly implemented, and the codebase is well-factored. The only actionable improvement is making utils_sum_list derive 'count' automatically from the input list to prevent caller errors. Ready for production use with gfortran installed.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -131,6 +130,13 @@
     },
     "bugs_contredits": 0
   },
+  "choix_de_conception": [
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "Minor: MCP tool annotations use readOnlyHint=False for all codebase tools — correct per rule 22 — but adding destructiveHint=False is already present; no action needed there.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
   "defauts_hors_note": {
     "source": 0,
     "utilisateur": 0
@@ -142,21 +148,21 @@
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.0,
-      "fidelity": 8.5,
-      "robustness": 9.5
+      "docs": 8.5,
+      "fidelity": 9.0,
+      "robustness": 9.0
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 57128,
-  "chars_evaluated": 57128,
+  "chars_total": 57786,
+  "chars_evaluated": 57786,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24265,
-    "output_tokens": 2177,
+    "input_tokens": 24465,
+    "output_tokens": 2126,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

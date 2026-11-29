@@ -45,61 +45,49 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with 'json_dollar' style escapes '$' interpolation for Julia strings: json.dumps(value).replace('$', '\\\\$')"
+      "preuve": "_quote_string with 'json_dollar' style escapes '$' in string literals: `json.dumps(value).replace('$', '\\\\$')`. Julia interpolation sequences neutralised."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"julia\", \"--startup-file=no\", \"-e\", julia_code]), ...) — no shell=True, argument list used throughout."
+      "preuve": "subprocess.run called with a list argument and no `shell=True`. bandit static analysis: ok."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Julia code is passed via -e flag as a single argument. User input is embedded as a Julia literal inside the code string, not as additional CLI arguments. The julia_code string is a single -e argument."
+      "preuve": "Arguments are passed via -e with Julia code constructed as literals (not as shell args). The julia_code string contains only the escaped literal values, not raw user input."
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "Missing docstring annotation about excessive agency: utils_factorial_fn can overflow for large n (e.g. factorial(100000)), potentially causing very slow computation or memory exhaustion in the Julia subprocess, but the docstring does not warn about this. This is a minor documentation issue, not a crash in the MCP server itself.",
-      "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "    Args:\n        n: The non-negative integer to calculate factorial for. Must be >= 0.\n    Returns:\n        Result of the Julia function.",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-structured with clearly factored helpers (_to_julia_literal, _quote_string, _arg_literal, _resolve_program, _wait_for_warmup). One mechanism per concern: Julia literal escaping, subprocess execution, warmup management, OAuth/auth infrastructure. No competing mechanisms or duplicated logic. Scores in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial_fn, utils_reverse_string, utils_sum_list). No exclusions and no redundant tools. Full coverage scores in the 9-10 band.",
-    "auth": "Secrets come from environment variables only. Token read from Authorization header only (confirmed by dynamic test). All MCP routes authenticated (confirmed). Login page escaped (confirmed). No token passthrough (non-applicable for codebase server). Token audience and expiry checked (confirmed). Origin validated (confirmed). RFC 9728 /.well-known/oauth-protected-resource endpoint present. Full conformance scores in the 9-10 band.",
-    "docs": "Tool docstrings are correct and useful, describing the function, parameters, and return value. The only minor gaps are: (1) readOnlyHint=False on all tools is correct for codebase servers per rule 22; (2) factorial docstring could warn about large input performance. Otherwise descriptions are faithful and complete. Minor gaps place this in the 7-8 band.",
-    "fidelity": "Parameter types match the source: n as int (Julia Int), s as str (Julia String), numbers as list[float] mapped to Float64[...]. The Vector{Float64} form tuple ('Float64[', ']', 'float', False) correctly represents the Julia typed array literal. All parameter locations and required flags are respected. Scores in the 9-10 band.",
-    "robustness": "No shell used, literals properly escaped for Julia (json_dollar style escaping $), argument size bounded by _MAX_ARG_CHARS, subprocess timeouts set at 30s, warmup mechanism handles cold-start timeouts. No injection path identified. Errors returned cleanly. Scores in the 9-10 band."
+    "structure": "The code is well-factored with shared helpers (_to_julia_literal, _arg_literal, _quote_string, _resolve_program, _wait_for_warmup), a single mechanism per concern, clean tool registration, warmup thread, read-only mode, and tool-call logging. No redundancies or competing mechanisms. Band 9-10.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial_fn, utils_reverse_string, utils_sum_list). Full coverage, no unjustified exclusions. Band 9-10.",
+    "auth": "Secrets come from environment variables, token read only from Authorization header, every MCP request authenticated, audience and expiry checked, RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource), login page escaped, Origin validated. No passthrough (non-applicable). All checklist points ok. Band 9-10.",
+    "docs": "Every tool has a clear description, parameter descriptions and return value description. Prompts reference existing tools. No destructive actions to flag. Band 9-10.",
+    "fidelity": "Parameter types match the source: n as Int -> int, s as String -> str, numbers as Vector{Float64} -> list[float] with Float64[] literal form. Correct Julia literal escaping for $-interpolation. Source declared types faithfully reproduced. Band 9-10.",
+    "robustness": "Explicit timeouts (30s tool, 120s warmup), bounded inputs (_MAX_ARG_CHARS), $ interpolation escaped, no shell, no option injection possible, clear error messages returned. Warmup hint on timeout. Band 9-10."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 7.5,
+    "docs": 9.0,
     "fidelity": 9.5,
     "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.5,
   "points_forts": [
-    "Complete and correct coverage of all 4 Julia utility functions with working tools",
-    "Robust Julia literal escaping including $ interpolation prevention (json_dollar style) for Julia code injection safety",
-    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, and token expiry enforcement — all confirmed by dynamic tests",
-    "No shell invocation anywhere; subprocess calls use argument lists with _resolve_program for cross-platform safety",
-    "Warm-up mechanism elegantly handles Julia's slow cold-start without breaking tool call timeouts",
-    "Input size bounded by MCP_MAX_ARG_CHARS; clear error messages returned on all failure paths",
-    "Origin validation, login page XSS escaping, and rate limiting all confirmed by dynamic security tests"
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, token rotation, and SSRF-protected Client ID Metadata Document fetching",
+    "Thorough Julia literal escaping including $-interpolation prevention (json_dollar style), protecting against code injection in generated Julia code",
+    "All security checklist points confirmed ok by dynamic tests (authenticated routes, header-only token, escaped login page, origin validation, audience/expiry checking)",
+    "Full 4/4 tool coverage with correct type mappings from Julia source (Int, String, Vector{Float64}) to Python MCP tool signatures",
+    "Production-quality infrastructure: warmup thread, read-only mode (MCP_READ_ONLY), tool-call logging (OWASP MCP08), rate limiting on OAuth endpoints, Windows PATHEXT resolution"
   ],
   "ameliorations_prioritaires": [
-    "Add a warning in the utils_factorial_fn docstring about large inputs (e.g., n > 10000) potentially causing very slow computation due to Julia's arbitrary-precision integers",
-    "Consider documenting MCP_MAX_ARG_CHARS in USAGE.md so operators know they can tune the input size limit"
+    "Consider adding explicit input validation for negative values of `n` in utils_factorial_fn (Julia will raise a DomainError for negative factorials; a pre-check with a user-friendly message would improve UX)",
+    "The prompts could benefit from more explicit parameter format guidance (e.g. 'numbers should be a JSON array like [1.0, 2.5, 3.0]') to help LLMs format arguments correctly for utils_sum_list"
   ],
-  "verdict_beta": "Excellent server. All 4 Julia utility tools are correctly implemented with full coverage, robust literal escaping, no injection paths, and a complete OAuth 2.0/PKCE authentication stack confirmed by dynamic security tests. The code is well-structured with clean separation of concerns. Only minor documentation improvements are suggested. Ready for production use with Julia installed on the target machine.",
+  "verdict_beta": "Excellent server. All 4 Julia utility functions are correctly exposed, the security implementation is comprehensive and all dynamic tests pass. The Julia literal escaping (especially $-interpolation prevention) is correctly implemented. The OAuth 2.0 + PKCE infrastructure is complete with RFC 9728 compliance. Ready for production use with Julia installed on the host.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -115,13 +103,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all codebase tools is correct per rule 22 (the server is _SOURCE_KIND='codebase'). No bug here — annotation is deliberate.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    },
-    {
       "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to utils_is_prime and utils_reverse_string since these are purely computational read operations (though rule 22 notes codebase tools with read-verb names could be marked read-only — the current False is also acceptable)",
+      "description": "Minor: MCP tool annotations use readOnlyHint=False for all tools which is correct per rule 22 for codebase servers, but adding a note about why in USAGE.md would help operators understand the MCP_READ_ONLY=1 behavior warning they will see",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -131,12 +114,12 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.5,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 7.5,
+      "docs": 9.0,
       "fidelity": 9.5,
       "robustness": 9.5
     }
@@ -145,12 +128,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58706,
-  "chars_evaluated": 58706,
+  "chars_total": 59737,
+  "chars_evaluated": 59737,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24712,
-    "output_tokens": 1941,
+    "input_tokens": 25011,
+    "output_tokens": 1606,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

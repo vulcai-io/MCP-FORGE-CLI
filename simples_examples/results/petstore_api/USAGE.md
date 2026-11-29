@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `API_KEY` | Key sent in the `api_key` header of each call to the downstream API | If the API needs this key |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
@@ -197,27 +204,27 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `update_pet`
 
-Update an existing pet in the store by its ID. Use this to modify pet details like name, category, photos, tags, or availability status.
+Update an existing pet in the store by its ID. Use this to modify pet details such as name, category, photos, tags, or status.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | `str` | ✅ | Pet's name |
+| `name` | `str` | ✅ | Pet name |
 | `photoUrls` | `list` | ✅ | Array of photo URLs for the pet |
-| `id` | `int | None` | — | Numeric pet ID to update |
-| `category` | `dict | None` | — | Pet category object with id and name properties |
+| `id` | `int | None` | — | Numeric ID of the pet to update |
+| `category` | `dict | None` | — | Category object containing pet classification details |
 | `tags` | `list | None` | — | Array of tag objects to categorize the pet |
 | `status` | `str | None` | — | Pet status in the store (e.g., available, pending, sold) |
 
 ### `add_pet`
 
-Add a new pet to the store. Use this to register a pet with its details including name, photos, category, and tags.
+Add a new pet to the store. Use this to register a new pet with its details including name, photos, and optional category, tags, and status.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | `str` | ✅ | Pet's name |
+| `name` | `str` | ✅ | Pet name |
 | `photoUrls` | `list` | ✅ | Array of photo URLs for the pet |
-| `id` | `int | None` | — | Numeric pet ID (auto-generated if omitted) |
-| `category` | `dict | None` | — | Pet category object with id and name properties |
+| `id` | `int | None` | — | Numeric ID for the new pet |
+| `category` | `dict | None` | — | Category object containing pet classification details |
 | `tags` | `list | None` | — | Array of tag objects to categorize the pet |
 | `status` | `str | None` | — | Pet status in the store (e.g., available, pending, sold) |
 
@@ -227,11 +234,11 @@ Retrieve pets filtered by their status. Use this to find available, pending, or 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `status` | `str` | ✅ | Comma-separated status values to filter by (e.g., available, pending, sold) |
+| `status` | `str` | ✅ | Comma-separated pet status values to filter by (e.g., available, pending, sold) |
 
 ### `find_pets_by_tags`
 
-Retrieve pets filtered by their tags. Use this to find pets with specific characteristics or labels.
+Retrieve pets filtered by one or more tags. Use this to find pets matching specific tag criteria.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -239,25 +246,25 @@ Retrieve pets filtered by their tags. Use this to find pets with specific charac
 
 ### `get_pet_by_id`
 
-Retrieve a single pet by its numeric ID. Use this when you need detailed information about a specific pet.
+Retrieve a single pet by its numeric ID. Use this to fetch complete details for a specific pet.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `petId` | `int` | ✅ | Numeric pet ID to retrieve |
+| `petId` | `int` | ✅ | Numeric ID of the pet to retrieve |
 
 ### `update_pet_with_form`
 
-Update a pet's name and status using form data. Use this to modify an existing pet record in the store.
+Update pet details in the store using form data. Use this to modify a pet's name or status after the pet has been created.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `petId` | `int` | ✅ | Numeric ID of the pet to update |
-| `name` | `str | None` | — | New name for the pet |
-| `status` | `str | None` | — | New status for the pet (e.g., available, pending, sold) |
+| `name` | `str | None` | — | Updated name for the pet |
+| `status` | `str | None` | — | Updated status of the pet (e.g., 'available', 'sold', 'pending') |
 
 ### `delete_pet`
 
-Delete a pet from the store. Use this to remove a pet record by ID.
+Delete a pet from the store. Use this to remove a pet record by its ID.
 
 > ⚠️ **Deletion: confirmation required.** Without `confirm=true`, the tool asks the user for confirmation (MCP elicitation, if the client supports it and in local mode) or refuses with an explicit message; nothing is deleted.
 
@@ -272,113 +279,113 @@ Upload an image for a pet. Use this to add or update a pet's photo in the store.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `petId` | `int` | ✅ | Numeric ID of the pet to associate with the image |
-| `additionalMetadata` | `str | None` | — | Optional metadata to store with the image |
-| `file` | `str | None` | — | Image file to upload as base64-encoded content, or 'upload:<file name>' for a file in MCP_UPLOAD_DIR |
+| `petId` | `int` | ✅ | Numeric ID of the pet to update |
+| `additionalMetadata` | `str | None` | — | Optional metadata or description for the image |
+| `file` | `str | None` | — | Image file in base64 format or 'upload:<file_name>' for files in MCP_UPLOAD_DIR |
 
 ### `get_inventory`
 
-Retrieve the inventory of pets by status. Use this to get a count of available, pending, and sold pets.
+Retrieve the inventory of pets by status. Use this to get a count of pets in each status category (available, sold, pending).
 
 ### `place_order`
 
-Create a new order for a pet in the store. Use this to place a purchase order with shipment details.
+Place a new order for a pet in the store. Use this to create a purchase order with pet details and shipping information.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | `int | None` | — | Order ID |
+| `id` | `int | None` | — | Numeric order ID |
 | `petId` | `int | None` | — | Numeric ID of the pet being ordered |
 | `quantity` | `int | None` | — | Number of pets to order |
 | `shipDate` | `str | None` | — | Expected ship date (ISO 8601 format) |
-| `status` | `str | None` | — | Order status (e.g., placed, approved, delivered) |
+| `status` | `str | None` | — | Order status (e.g., 'placed', 'approved', 'delivered', 'cancelled') |
 | `complete` | `bool | None` | — | Whether the order is complete |
 
 ### `get_order_by_id`
 
-Retrieve a purchase order by its numeric ID. Use this to fetch order details when you have a specific order ID.
+Retrieve a purchase order by ID. Use this to fetch order details when you have a specific order identifier.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `orderId` | `int` | ✅ | Numeric ID of the order to retrieve. Valid IDs are <= 5 or > 10. |
+| `orderId` | `int` | ✅ | Numeric order ID. Valid values: <= 5 or > 10 |
 
 ### `delete_order`
 
-Delete a purchase order by its numeric ID. Use this to remove an order from the system.
+Delete a purchase order by ID. Use this to remove an order from the system.
 
 > ⚠️ **Deletion: confirmation required.** Without `confirm=true`, the tool asks the user for confirmation (MCP elicitation, if the client supports it and in local mode) or refuses with an explicit message; nothing is deleted.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `orderId` | `int` | ✅ | Numeric ID of the order to delete. Must be less than 1000. |
+| `orderId` | `int` | ✅ | Numeric order ID to delete. Valid values: < 1000 |
 
 ### `create_user`
 
-Create a new user account with the provided profile information. Requires authentication as the logged-in user.
+Create a new user account. Requires authentication and user profile information.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `id` | `int | None` | — | Unique numeric identifier for the user. |
-| `username` | `str | None` | — | Unique username for login. |
-| `firstName` | `str | None` | — | User's first name. |
-| `lastName` | `str | None` | — | User's last name. |
-| `email` | `str | None` | — | User's email address. |
-| `password` | `str | None` | — | User's password in clear text. |
-| `phone` | `str | None` | — | User's phone number. |
-| `userStatus` | `int | None` | — | Numeric status code for the user account. |
+| `id` | `int | None` | — | Numeric user ID |
+| `username` | `str | None` | — | Username for login |
+| `firstName` | `str | None` | — | User's first name |
+| `lastName` | `str | None` | — | User's last name |
+| `email` | `str | None` | — | User's email address |
+| `password` | `str | None` | — | User's password in plain text |
+| `phone` | `str | None` | — | User's phone number |
+| `userStatus` | `int | None` | — | User status code indicating account state |
 
 ### `create_users_with_list_input`
 
-Create multiple user accounts in a single request by providing an array of user objects. Use this for bulk user creation.
+Create multiple users in batch. Use this to provision a list of user accounts in a single operation.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `body` | `list | None` | — | Array of user objects, each containing user profile data. |
+| `body` | `list | None` | — | Array of user objects to create |
 
 ### `login_user`
 
-Authenticate a user and log them into the system. Use this to establish a user session with valid credentials.
+Authenticate a user and establish a session. Use this to log a user into the system with valid credentials.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `username` | `str | None` | — | Username for authentication. |
-| `password` | `str | None` | — | Password for authentication in clear text. |
+| `username` | `str | None` | — | Username for authentication |
+| `password` | `str | None` | — | Password in plain text |
 
 ### `logout_user`
 
-Logs out the currently authenticated user from the system.
+Logs out the currently authenticated user and terminates their session.
 
 ### `get_user_by_name`
 
-Retrieves a user resource by username. Use this to fetch detailed user information when you know the username.
+Retrieves a user resource by username. Use this to fetch user details for a specific user account.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `username` | `str` | ✅ | The username to retrieve. String identifier (e.g., 'user1') |
+| `username` | `str` | ✅ | The username to fetch. Example: user1 |
 
 ### `update_user`
 
-Updates a user resource. Can only be performed by the authenticated user. Use this to modify user details like email, name, phone, or status.
+Updates an existing user resource. The authenticated user can only modify their own account details.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `username` | `str` | ✅ | name that need to be deleted |
-| `id` | `int | None` | — | The numeric user ID |
+| `id` | `int | None` | — | Numeric user ID |
 | `firstName` | `str | None` | — | User's first name |
 | `lastName` | `str | None` | — | User's last name |
 | `email` | `str | None` | — | User's email address |
 | `password` | `str | None` | — | User's password |
 | `phone` | `str | None` | — | User's phone number |
-| `userStatus` | `int | None` | — | User status code (numeric indicator of account status) |
+| `userStatus` | `int | None` | — | Numeric status code representing the user's status |
 
 ### `delete_user`
 
-Deletes a user resource. Can only be performed by the authenticated user. Use this to permanently remove a user account.
+Deletes a user resource. The authenticated user can only delete their own account.
 
 > ⚠️ **Deletion: confirmation required.** Without `confirm=true`, the tool asks the user for confirmation (MCP elicitation, if the client supports it and in local mode) or refuses with an explicit message; nothing is deleted.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `username` | `str` | ✅ | The username identifying the user to delete. String identifier |
+| `username` | `str` | ✅ | The username identifying which user to delete |
 
 ### Deletions
 
@@ -397,9 +404,9 @@ Deletion tools require a real confirmation, in the code, on top of the `destruct
 - **`spec://openapi/index`**: list of the spec's operations (method, path, operationId, summary) and the name of the tool that calls each one, when there is one; without the schemas (`spec_index.json` file). Same cleaning; a summary that contains a suspicious instruction is removed.
 - **`reference://enums`**: allowed values of the parameters, taken from the source (tool → parameter → values).
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `search_and_list_pets`: Search for pets in the store by status or tags and retrieve their details.
-  - `add_pet_to_store`: Register a new pet in the store with its name, category, and other details.
-  - `place_and_retrieve_order`: Create a purchase order for a pet and then retrieve its details.
+  - `browse_and_filter_pets`: Search for pets in the store by status or tags to find available animals.
+  - `register_and_upload_pet`: Add a new pet to the store and upload a photo for it.
+  - `manage_pet_account`: Retrieve, update, or delete a pet record by its ID.
 
 ### API responses
 
@@ -412,7 +419,7 @@ The output schema is **descriptive**: it gives the names and the description of 
 
 ### Size of the tool list
 
-This server exposes **19 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **23 KiB**, or **~5.9k tokens** (estimate, about 4 characters per token).
+This server exposes **19 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **23 KiB**, or **~5.8k tokens** (estimate, about 4 characters per token).
 
 Why it matters: the MCP client puts the full tool list in the LLM's context, **with every message**. A list that is too long:
 

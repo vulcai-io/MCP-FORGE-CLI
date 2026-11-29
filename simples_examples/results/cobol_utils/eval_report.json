@@ -45,61 +45,50 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_cobol_string_literal: control chars replaced with space, inner quotes doubled ('\"' -> '\"\"'), truncated to max_len. _cobol_numeric_literal: str(int(value)) ensures only digits."
+      "preuve": "`_cobol_string_literal` truncates to max_len, replaces control chars with space, and doubles inner quotes: `text.replace('\"', '\"\"')`. Numeric literals use `str(int(value))` enforcing integer-only values."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program(['cobc', ...]), capture_output=True, text=True, timeout=30, env=_cobc_env()) — no shell=True, argument list used. bandit: ok."
+      "preuve": "Bandit: ok. `subprocess.run(_resolve_program([\"cobc\", ...]), capture_output=True, ...)` and `subprocess.run(_resolve_program([tmp_bin]), ...)` — no `shell=True`."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "_cobol_numeric_literal uses str(int(value)) (only digits); _cobol_string_literal truncates and escapes into a COBOL string literal embedded in source, not passed as command-line arguments."
+      "preuve": "User values go into COBOL VALUE literals (quoted/numeric), never as command-line arguments to cobc or the binary. `_resolve_program([tmp_bin])` runs only the compiled binary with no user-supplied arguments."
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "No prompt for utils_reverse_string is defined in _PROMPTS. The two defined prompts cover only is_prime and factorial, leaving the third tool without a suggested prompt.",
-      "ligne": null,
-      "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "_PROMPTS = [{'name': 'check_prime_number', ...}, {'name': 'compute_factorial', ...}]",
-      "origine": "generateur",
-      "verification": "not confirmed: no checkable code excerpt",
-      "cap_eligible": false
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_cobol_driver helper centralises compilation and execution, _cobol_numeric_literal and _cobol_string_literal handle escaping, and the OAuth/HTTP infrastructure is in one self-contained function. No duplication between tools. Minor unused helper _env_with_program_dir is present but harmless.",
-    "coverage": "The generator found 3 callable operations and 3 tools are defined: utils_is_prime, utils_factorial, utils_reverse_string — full 1:1 coverage with no justified exclusions needed.",
-    "auth": "All security tests passed: token only from Authorization header, every /mcp request authenticated, login page escaped, Origin validated, audience and expiry checked. Full RFC 9728 metadata endpoint present. No passthrough (non-applicable for codebase). No gaps found.",
-    "docs": "Tool docstrings are correct and useful, with parameter ranges stated. Two minor gaps: (1) no prompt for utils_reverse_string; (2) the factorial docstring says range 0-9999 while the COBOL PIC 9(4) field supports 0-9999, consistent, but the consequence of overflow is not stated. These are minor.",
-    "fidelity": "Parameter types match the source facts: n and n2 are integers (PIC 9(4) in COBOL), s is a string (PIC X(50)). The source lists s as 'untyped in the source', and the generated code uses str, which is appropriate. COBOL literals are correctly built. No type or parameter location mismatches.",
-    "robustness": "No shell is used; timeouts are set (30s compile, 10s run); COBOL literals are properly escaped (control chars replaced, quotes doubled, length bounded); numeric parameters are sanitised with int(). The _cobol_numeric_literal does not explicitly validate the range 0-9999, so a negative integer or a very large integer will produce a COBOL literal that may compile but overflow silently — a minor robustness gap but not a crash in the Python layer."
+    "structure": "The server is well-factored: a single `_run_cobol_driver` helper handles compilation and execution, two escaping helpers (`_cobol_numeric_literal`, `_cobol_string_literal`) cover the two COBOL literal types, and the OAuth/auth infrastructure is cleanly separated from tool logic. No competing mechanisms or code duplication per tool. Sits firmly in the 9-10 band.",
+    "coverage": "All 3 callable operations from the source (IS-PRIME, FACTORIAL, REVERSE-STRING) are exposed as working tools. Coverage is 100% with no unjustified exclusions. Band 9-10.",
+    "auth": "All security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at `/.well-known/oauth-protected-resource/mcp`. No passthrough (N/A for codebase). Full OAuth 2.0 + PKCE implementation. Band 9-10.",
+    "docs": "Each tool has a clear docstring with purpose, parameter description including range/limit, and return description. Two prompts are provided. Descriptions are faithful and useful. Minor: the return value description ('Result of the COBOL subprogram') is somewhat generic but accurate. Band 8-9.",
+    "fidelity": "Parameter names (`n`, `n2`, `s`) match the source spec exactly. Types are correct: integer for `n`/`n2`, str for `s` (source says 'untyped', str is the right choice). COBOL PIC field widths (9(4), 9(9), X(50)) are consistent with the stated ranges. No mismatches. Band 9-10.",
+    "robustness": "COBOL literals are properly escaped (control chars stripped, quotes doubled, numeric cast via `int()`). No shell, no option injection, timeouts set (30s compile, 10s run). Compilation and runtime errors are caught and returned as strings. No injection path identified. Band 9-10."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
     "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 8.5
+    "fidelity": 9.5,
+    "robustness": 9.5
   },
-  "score_global": 9.0,
+  "score_global": 9.3,
   "points_forts": [
-    "Full 1:1 coverage of all 3 source operations with well-structured, non-duplicated tool implementations",
-    "Excellent COBOL literal escaping: control characters neutralised, quotes doubled, length bounded, numeric values forced through int()",
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, rate limiting, SSRF-protected CIMD fetching, and stateless token rotation",
-    "No shell invocation anywhere; programs resolved via shutil.which with PATHEXT support on Windows; all subprocesses use argument lists",
-    "MCP_READ_ONLY mode and per-call tool logging (OWASP MCP08) implemented cleanly"
+    "Full 100% coverage of all 3 COBOL subprograms with working tools.",
+    "Excellent COBOL literal escaping: control characters stripped, quotes doubled, numeric values cast via int() preventing injection.",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, token rotation, rate limiting, and SSRF-protected CIMD fetching.",
+    "No shell execution anywhere; external programs resolved to full paths via _resolve_program, eliminating shell injection risk.",
+    "Well-factored architecture: single _run_cobol_driver helper, clean separation of auth and tool logic, no per-tool code duplication."
   ],
   "ameliorations_prioritaires": [
-    "Add a prompt template for utils_reverse_string (currently only is_prime and factorial have prompts)",
-    "Consider validating the numeric range 1-9999 in utils_is_prime and utils_factorial at the Python level to return a clear error rather than relying on COBOL PIC field overflow behaviour",
-    "Document in the tool docstrings what happens when input exceeds the COBOL field size (e.g. PIC 9(4) silently truncates or errors at compile time)"
+    "Make tool return descriptions more specific (e.g., describe what IS-PRIME returns: '1 if prime, 0 otherwise') rather than the generic 'Result of the COBOL subprogram'.",
+    "Consider adding MCP tool annotations (readOnlyHint aside) with more descriptive titles that reflect the mathematical nature of the operations.",
+    "Add a prompt template for utils_reverse_string to match the coverage of the other two tools in the _PROMPTS list."
   ],
-  "verdict_beta": "Solid, production-ready MCP server for COBOL utility functions. All three operations are covered, the security model is complete and all dynamic tests pass. Only minor documentation gaps (missing reverse_string prompt, no overflow warning). Score: 9.0/10.",
+  "verdict_beta": "High-quality generated MCP server for COBOL utility functions. All 3 operations are correctly exposed, the COBOL literal injection defenses are solid, and the OAuth/auth infrastructure is comprehensive and conformant. The only minor gaps are slightly generic return-value descriptions and a missing prompt for the reverse-string tool. Ready for production use with appropriate deployment configuration (MCP_SERVER_TOKEN, cobc on PATH).",
   "verifications": {
     "compile": {
       "ok": true,
@@ -113,39 +102,32 @@
     },
     "bugs_contredits": 0
   },
-  "choix_de_conception": [
-    {
-      "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all three codebase tools is correct per rule 22 (codebase server). However, the utils_is_prime tool docstring does not mention the risk that an integer beyond 9999 will cause a COBOL compilation error (PIC 9(4) overflow). This is a minor doc gap — the range is stated but the consequence is not.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    }
-  ],
   "defauts_hors_note": {
     "source": 0,
     "utilisateur": 0
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.0,
+    "score_global": 9.3,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
       "docs": 8.0,
-      "fidelity": 9.0,
-      "robustness": 8.5
+      "fidelity": 9.5,
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 52250,
-  "chars_evaluated": 52250,
+  "chars_total": 53567,
+  "chars_evaluated": 53567,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 22744,
-    "output_tokens": 1909,
+    "input_tokens": 23130,
+    "output_tokens": 1702,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

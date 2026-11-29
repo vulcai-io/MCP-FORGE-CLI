@@ -45,60 +45,60 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='php' uses single-quote escaping: \"'\" + value.replace(\"\\\\\", \"\\\\\\\\\").replace(\"'\", \"\\\\'\") + \"'\". Integer and float args use repr(). Array items use _item_literal."
+      "preuve": "_quote_string with style='php' uses single-quote escaping: '\"'\" + value.replace('\\\\', '\\\\\\\\').replace(\"'\", \"\\\\'\") + \"'\" — CWE-94 addressed for PHP string injection."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"php\", tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
+      "preuve": "subprocess.run(_resolve_program(['php', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as PHP literals into a temp file; tmp_path is a system-generated temp path. The only argv element from user input is the temp filename, not any tool argument."
+      "preuve": "The tool argument is written as a PHP literal inside the script source; it is not passed as a command-line argument to php. The only CLI args are ['php', tmp_path] where tmp_path is a tempfile path."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "The _item_literal function handles kind='scalar' (used for the numbers list in utils_sum_list) only via the final fallback branch 'if isinstance(value, (bool, int, float, str)): return _to_literal(value)'. Non-numeric values in the list (e.g. strings, dicts) would fall through to the final raise, returning an error message rather than crashing — this is correct behavior. No actual bug here. The kind 'scalar' is not explicitly named but is handled by fallback. Minor clarity issue only.",
+      "description": "The 'scalar' kind used in _arg_literal for sum_list's array form ('scalar', False) is not handled by _item_literal — 'scalar' falls through to the last isinstance check which accepts any bool/int/float/str value. This is actually correct behavior (mixed numeric arrays are accepted), but the kind name 'scalar' is not documented in _item_literal's conditional chain, making it rely on the fallback branch. This is a minor code clarity issue, not a runtime bug.",
       "severite": "mineur",
-      "critere": "robustness",
-      "extrait_code": "    _literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [('[', ']', 'scalar', False)])]",
+      "critere": "structure",
+      "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [('[', ']', 'scalar', False)])]",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_script helper shared by all 4 tools, a unified _to_literal/_quote_string/_arg_literal hierarchy for safe literal generation, _resolve_program for shell-free execution, and a cleanly separated _build_http_app() for the OAuth layer. No competing mechanisms or duplicated logic. This is squarely in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis (is_prime, factorial, reverse_string, sum_list) are exposed as working MCP tools with correct parameter types. Coverage is complete with no missing or redundant tools, placing this in the 9-10 band.",
-    "auth": "All security tests pass: token only from Authorization header, every /mcp route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource/mcp). No token passthrough applicable. Full OAuth 2.0 + PKCE implementation. No gaps found — 9-10 band.",
-    "docs": "Each tool has a clear, meaningful docstring describing purpose, usage context, parameter constraints, and return value. Prompts are well-described with correct argument names. MCP tool annotations are present on every tool. Minor note: 'Returns: Result of the PHP function.' is somewhat generic but accurate. 7-8 band.",
-    "fidelity": "Parameter types match the source facts exactly: n as int for is_prime and factorial, s as str for reverse_string, numbers as list for sum_list. PHP literal escaping is correct for each type. The list form ('scalar') is a reasonable generic numeric type for sum_list. No mismatches with the source spec. 9-10 band.",
-    "robustness": "No shell injection path: subprocess without shell=True, arguments written as PHP literals into a temp file. String arguments properly escaped with PHP single-quote style. Integer/float args use repr(). _check_arg_size() bounds string inputs. Timeout=10 on subprocess. The 'scalar' kind in _item_literal falls through to a safe fallback. No injection vectors identified. 9-10 band."
+    "structure": "The server is well-factored: a single _run_script helper shared by all tools avoids repetition, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent literal-serialization pipeline, and all infrastructure (auth middleware, OAuth, rate limiting) is cleanly separated. No competing mechanisms or logic duplication. Minor: the 'scalar' kind in _arg_literal for sum_list relies on an implicit fallback in _item_literal rather than an explicit branch, but this causes no runtime issue.",
+    "coverage": "All 4 callable operations from the source analysis are covered by 4 tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 8707 audience checking, RFC 9728 metadata endpoint, token read only from Authorization header, login page escaped, origin validated, rate limiting on OAuth endpoints. All dynamic security tests passed. No gaps found.",
+    "docs": "Tool docstrings are descriptive and accurate: each names the function's purpose, parameter constraints, and return type. Prompts are well-formed and reference valid tool names. Minor: 'Returns: Result of the PHP function.' is somewhat generic but not misleading. MCP annotations are present on every tool.",
+    "fidelity": "Parameter types match the source: n as int for is_prime/factorial, s as str for reverse_string, numbers as list for sum_list. PHP literal escaping is correct. Array items for sum_list use the 'scalar' form which correctly accepts numeric values.",
+    "robustness": "No shell injection path: subprocess is called without shell=True, and the tool argument is escaped into a PHP single-quoted literal before being written into the temp file. _check_arg_size limits string input to MCP_MAX_ARG_CHARS (default 10000). Timeout of 10s on subprocess. Temp file is cleaned up in a finally block. PHP interpreter availability is checked before execution."
   },
   "scores_par_critere": {
-    "structure": 9.5,
+    "structure": 9.0,
     "coverage": 10.0,
-    "auth": 9.5,
-    "docs": 7.5,
+    "auth": 10.0,
+    "docs": 8.0,
     "fidelity": 9.5,
     "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.3,
   "points_forts": [
-    "Complete and correct coverage of all 4 source operations with well-typed parameters",
-    "Excellent security posture: PHP literals properly single-quote escaped, no shell injection, temp file pattern prevents argument injection, _check_arg_size bounds inputs",
-    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, origin checking, rate limiting, PKCE S256 enforcement, and stateless dynamic client registration",
-    "Well-factored code: shared _run_script helper, unified literal generation hierarchy, no logic duplication across tools",
-    "MCP tool annotations present on every tool; prompts are well-designed and reference valid tool names"
+    "Complete OAuth 2.0 + PKCE implementation with RFC 8707 audience validation, RFC 9728 metadata endpoint, and all dynamic security tests passing",
+    "All 4 source operations covered by working tools with correct parameter types and PHP literal escaping (CWE-94 addressed)",
+    "Well-factored codebase: shared _run_script helper, coherent literal serialization pipeline (_to_literal/_quote_string/_arg_literal/_item_literal), no logic duplication across tools",
+    "Robust subprocess execution: no shell, argument list used, 10s timeout, temp file cleanup in finally block, interpreter availability check, input size limit via _check_arg_size",
+    "Detailed MCP tool annotations (title, readOnlyHint, destructiveHint) present on every tool; two useful prompts with clear arguments"
   ],
   "ameliorations_prioritaires": [
-    "Tool docstrings could be more specific in their 'Returns' section — instead of 'Result of the PHP function', describe the actual output format (e.g. '1 or empty string for is_prime, integer string for factorial')",
-    "Consider making purely computational codebase tools (is_prime, factorial, reverse_string, sum_list) explicitly document that they run PHP code in a subprocess, so operators understand the dependency on the php binary",
-    "The 'scalar' item kind in _item_literal is undocumented and relies on a silent fallback; a named kind like 'numeric' with explicit type checking for numbers would improve clarity and catch non-numeric list elements with a better error message"
+    "Make the 'scalar' kind explicit in _item_literal with its own branch for clarity, rather than relying on the isinstance fallback",
+    "Improve 'Returns: Result of the PHP function.' to mention the actual return type (string representation of the computed value) for better LLM guidance",
+    "Consider adding stderr output to the success path when PHP writes warnings to stderr but exits 0, to surface PHP warnings to the caller"
   ],
-  "verdict_beta": "Excellent server. All 4 PHP utility functions are correctly exposed with proper literal escaping, no shell injection paths, and a complete OAuth 2.0 + PKCE security layer. The code is clean and well-factored. Ready for production use with the php binary available on PATH.",
+  "verdict_beta": "Excellent server. All 4 operations are covered by correct, well-factored tools. The security implementation is thorough — full OAuth 2.0 + PKCE, RFC 8707 audience checking, PHP literal escaping against code injection, no-shell subprocess — and all dynamic security tests passed. Only minor clarity improvements are suggested. Ready for production use with PHP installed on PATH.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -115,7 +115,7 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all 4 tools even though the source kind is 'codebase' and none of the tools modifies external state. Per rule 22, readOnlyHint=False is deliberate for codebase tools and should not be reported. However, utils_is_prime, utils_factorial, utils_reverse_string and utils_sum_list all purely compute — but rule 22 explicitly says 'readOnlyHint=False on any codebase or CLI tool is therefore deliberate: never report it'. Not a bug.",
+      "description": "readOnlyHint=False on codebase tools is correct per rule 22, no issue. However, utils_is_prime, utils_factorial, utils_reverse_string are purely computational functions — their readOnlyHint=False is deliberate for codebase servers per rule 22. No bug.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -125,12 +125,12 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.3,
     "scores_par_critere": {
-      "structure": 9.5,
+      "structure": 9.0,
       "coverage": 10.0,
-      "auth": 9.5,
-      "docs": 7.5,
+      "auth": 10.0,
+      "docs": 8.0,
       "fidelity": 9.5,
       "robustness": 9.5
     }
@@ -139,12 +139,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55619,
-  "chars_evaluated": 55619,
+  "chars_total": 57014,
+  "chars_evaluated": 57014,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23734,
-    "output_tokens": 2134,
+    "input_tokens": 24103,
+    "output_tokens": 1996,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

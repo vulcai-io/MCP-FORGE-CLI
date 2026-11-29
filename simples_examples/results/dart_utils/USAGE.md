@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,41 +199,41 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `utils_isprime`
 
-Determine whether a given number is prime. Use this to check primality of integers for mathematical analysis or validation.
+Determine whether a given number is prime. Use this when you need to verify if an integer has exactly two distinct positive divisors.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | The integer to test for primality |
+| `n` | `int` | ✅ | The integer to test for primality. Must be a whole number. |
 
 ### `utils_factorial`
 
-Compute the factorial of a non-negative integer. Use this for combinatorial calculations or mathematical computations requiring n!.
+Calculate the factorial of a non-negative integer. Use this when you need the product of all positive integers up to and including a given number.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | Non-negative integer for which to calculate factorial (n ≥ 0) |
+| `n` | `int` | ✅ | Non-negative integer for which to compute factorial. Must be >= 0. |
 
 ### `utils_reversestring`
 
-Reverse the character order of a string. Use this for string manipulation tasks like palindrome checking or text reversal.
+Reverse the character order of a string. Use this when you need to flip a string's contents in reverse sequence.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `s` | `str` | ✅ | The string to reverse |
+| `s` | `str` | ✅ | The text string to reverse. |
 
 ### `utils_sumlist`
 
-Calculate the sum of all numeric values in a list. Use this to aggregate or total numeric data.
+Calculate the sum of all numeric values in a list. Use this when you need to aggregate numeric elements into a single total.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `numbers` | `list[float]` | ✅ | Array of numeric values (integers or decimals) to sum |
+| `numbers` | `list[float]` | ✅ | Array of numeric values (integers or decimals) to sum. |
 
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `analyze_number_properties`: Determine if a number is prime and calculate its factorial if applicable.
-  - `sum_and_analyze`: Sum a list of numbers and validate the total using mathematical operations.
+  - `check_number_properties`: Analyze a number to determine if it's prime and calculate its factorial.
+  - `analyze_list_statistics`: Calculate the sum of numeric values in a list and verify if the total is a prime number.
 
 ### Size of the tool list
 

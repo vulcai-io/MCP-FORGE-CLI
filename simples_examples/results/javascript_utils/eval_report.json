@@ -45,50 +45,60 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='json' uses json.dumps() for string values; _to_literal handles bool, int, float, str, list safely; _check_arg_size enforces MCP_MAX_ARG_CHARS limit"
+      "preuve": "_to_literal() uses json.dumps() for strings via _quote_string(value, 'json'), which correctly escapes JS string literals. _arg_literal() calls this for all tool arguments."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program(['node', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used"
+      "preuve": "subprocess.run(_resolve_program(['node', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "The only argument to node is tmp_path (a tempfile path), not user-controlled. User values are written as literals inside the JS file, not passed as command-line arguments"
+      "preuve": "The tool arguments are written as JS literals inside the script content (not as command-line arguments to node). The only CLI argument is tmp_path (a tempfile path), not user-controlled."
     }
   ],
-  "bugs_critiques": [],
+  "bugs_critiques": [
+    {
+      "description": "The `reversestring` tool's parameter is typed as `str` in Python, so string inputs are JSON-encoded as JS string literals (correct). But `isprime` and `factorial` receive `n: str` for what is semantically a number. When the user passes '42', the generated JS call is isPrime(\"42\"), not isPrime(42). Since the source type is untyped, this may or may not be a real issue depending on how the JS functions are written. The tool docs ask the user to provide 'a string representation of an integer', which works around the issue. Keeping as mineur.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "        n: The number to check for primality, provided as a string representation of an integer",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    }
+  ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single factored _run_script() helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal/_item_literal helpers organized cleanly, OAuth infrastructure separated in _build_http_app(), and no logic duplicated per tool. Code is coherent and follows the top-band pattern.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: isprime, factorial, reversestring, sumlist. 100% coverage, no exclusions needed.",
-    "auth": "Secrets come from environment variables only. Token read exclusively from Authorization: Bearer header. All MCP routes authenticated. RFC 9728 metadata endpoint present. Token audience and expiry checked. Login page escaped. Origin validated. No token passthrough (codebase server). All security checklist items are ok or non_applicable.",
-    "docs": "Each tool has a clear, faithful description with parameter and return documentation. Prompts reference existing tools. Annotations are present on every tool. The readOnlyHint=False on purely computational codebase tools is deliberate per design rules. Minor point: the docs could note that n is typed as str (string representation of an integer) which could surprise callers, but the source types are indeed untyped.",
-    "fidelity": "Parameter types match the source facts: n as str for isprime/factorial (source: untyped), s as str for reversestring, numbers as list for sumlist (source: untyped, used as a list). The _arg_literal/None form means values are passed through _to_literal which handles numbers, strings, lists correctly. All 4 tools call their respective JS functions faithfully.",
-    "robustness": "No shell is used; literals are safely escaped via json.dumps for JS; _check_arg_size limits input to MCP_MAX_ARG_CHARS (default 10000); subprocess timeout=10; temp file is always cleaned up in finally block; OSError on source file read is handled; node availability is checked. No injection path identified."
+    "structure": "The server is well-structured: a single shared _run_script() helper is used by all four tools, escaping and subprocess logic is factored out, helpers are clearly separated (literal escaping, PKCE, OAuth, rate limiting). No competing mechanisms, no copy-pasted logic per tool. This is in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source are exposed as working MCP tools (isprime, factorial, reversestring, sumlist). Coverage is complete. This is in the 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from header, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. Full OAuth 2.0 + PKCE implementation, RFC 9728 metadata endpoint present, no token passthrough (not applicable for codebase). No major gaps found. This is in the 9-10 band.",
+    "docs": "Each tool has a clear docstring with purpose, parameter description, and return description. Prompts are present and useful. The only minor issue is that numeric parameters (n for isprime/factorial) are described as 'string representation of an integer', which is a workaround for the untyped source rather than ideal documentation. This is in the 7-8 band.",
+    "fidelity": "All 4 source operations are covered. Parameter types from the source are 'untyped', so the generator defaults to str for scalar args — the resulting JS literals will be string-quoted numerics (isPrime(\"42\")), which may or may not match the JS function signature. This is a minor concern given the untyped source. The list parameter for sumlist is handled correctly via _arg_literal. This is in the 7-8 band.",
+    "robustness": "No shell is used, arguments are JSON-escaped for JavaScript, _check_arg_size limits input length (MCP_MAX_ARG_CHARS), subprocess has explicit timeout=10, no injection path identified. Error handling covers missing node, unreadable source files, and JS errors. This is in the 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 9.0,
+    "docs": 7.5,
+    "fidelity": 7.5,
     "robustness": 9.5
   },
-  "score_global": 9.3,
+  "score_global": 8.9,
   "points_forts": [
-    "Excellent factoring: a single _run_script() helper is shared by all 4 tools, eliminating duplication that the generator explicitly notes was problematic in earlier versions.",
-    "Complete and conformant OAuth 2.0 + PKCE implementation: audience check, RFC 9728 metadata endpoint, PKCE S256 mandatory, refresh token rotation, rate limiting, SSRF-protected CIMD fetching.",
-    "Comprehensive security: no shell invocation, JS literals safely escaped via json.dumps, input size bounded by MCP_MAX_ARG_CHARS, login page fully HTML-escaped, Origin header validated.",
-    "100% operation coverage: all 4 source operations are exposed as working, well-documented MCP tools.",
-    "MCP_READ_ONLY mode properly implemented with tool removal (not just annotation hints), and informative error message when no tools remain.",
-    "Per-request logging (OWASP MCP08) with tool name, outcome and duration — without logging arguments or secrets."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, and all dynamic security tests passing.",
+    "All 4 source operations covered by working, well-structured tools — no coverage gaps.",
+    "Shared _run_script() and _to_literal() helpers eliminate per-tool code duplication, following the codebase server pattern correctly.",
+    "Robust input safety: no shell, JSON-escaped JS literals, MCP_MAX_ARG_CHARS size limit, subprocess timeout, and clean error propagation.",
+    "MCP_READ_ONLY mode, tool call logging (OWASP MCP08), rate limiting on OAuth endpoints, and Windows PATHEXT resolution are all present and correctly implemented."
   ],
   "ameliorations_prioritaires": [
-    "The n parameter for isprime and factorial is typed as str in the MCP tool signature, while callers might naturally pass integers. A short note in the docstring clarifying that n should be passed as a numeric string (e.g. '5') would prevent confusion.",
-    "Consider adding a _PROMPTS entry for reversestring to match the coverage of the other tools in the prompt library."
+    "For isprime and factorial, the source parameter type is untyped — if the underlying JS functions expect numeric arguments, consider accepting `n: int` or `n: float` and formatting them as numeric literals (repr(int(n))) rather than JSON-string-encoding them, to avoid isPrime(\"42\") instead of isPrime(42).",
+    "The tool docstrings describe n as 'a string representation of an integer' — if the JS functions accept numbers directly, update both the parameter type and the description to reflect numeric input for better LLM guidance."
   ],
-  "verdict_beta": "High-quality generated server. The code is clean, well-factored, and secure. All 4 operations are covered, the OAuth infrastructure is fully conformant, and no critical or major bugs were identified. Ready for production use with minor documentation improvements only.",
+  "verdict_beta": "High-quality auto-generated MCP codebase server for JavaScript math utilities. All 4 operations are covered, security is thorough (OAuth 2.0 + PKCE, RFC 9728, all dynamic tests pass), and the code is well-factored. The only practical concern is that scalar numeric parameters (n for isprime/factorial) are passed as JSON-quoted strings to JavaScript, which may or may not cause type mismatches depending on how the JS functions handle string vs. number input — this stems from the untyped source spec. Ready for use with this caveat noted.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -105,12 +115,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False is set on all four codebase tools, which is correct per rule 22. However, isprime, factorial, reversestring, and sumlist are codebase functions that do not modify data and whose names start with read-like verbs (isPrime is a check, factorial is purely computational, reverseString is purely computational). Per rule 22, readOnlyHint=False on codebase tools is deliberate and should never be reported — this is not a bug. No actual bugs found.",
+      "description": "readOnlyHint=False is set on all four codebase tools (isprime, factorial, reversestring, sumlist), which is correct per rule 22 — none of these is a pure read tool in the codebase sense. No bug here. However, the `isprime` and `factorial` tools accept `n` as a Python `str` and pass it directly into _arg_literal with form=None, so the value is JSON-stringified as a JS string literal rather than a numeric literal. For example, n='42' becomes the JS call isPrime(\"42\") instead of isPrime(42). If the JS function expects a Number, this is a type mismatch. However, since the source type is 'untyped in the source', this cannot be confirmed as a definite bug — the JS function may accept string input. Reporting as mineur.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     },
     {
       "field": "ameliorations_prioritaires",
-      "description": "The readOnlyHint=False annotation on isprime, factorial, reversestring is technically correct for codebase servers per design rules, but clients cannot know these are purely computational — a brief note in docs explaining why readOnly is false for codebase tools would improve transparency.",
+      "description": "Consider adding a readOnlyHint annotation justification comment for codebase tools, to make clear to future maintainers why all tools are readOnlyHint=False even for apparently pure functions like isPrime.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -120,13 +130,13 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 8.9,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
-      "fidelity": 9.0,
+      "docs": 7.5,
+      "fidelity": 7.5,
       "robustness": 9.5
     }
   },
@@ -134,12 +144,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55463,
-  "chars_evaluated": 55463,
+  "chars_total": 57021,
+  "chars_evaluated": 57021,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23652,
-    "output_tokens": 1889,
+    "input_tokens": 24107,
+    "output_tokens": 2295,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

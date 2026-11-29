@@ -45,68 +45,49 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "String args go through _quote_string(value, \"json_dollar\") which uses json.dumps(value).replace(\"$\", \"\\\\$\") to neutralize Dart string interpolation. Numeric args use repr(). List items validated by _item_literal()."
+      "preuve": "_quote_string with style 'json_dollar' escapes $ signs in string literals: json.dumps(value).replace(\"$\", \"\\\\$\"); numeric and bool literals are handled via repr()/hardcoded 'true'/'false'"
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"dart\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used"
+      "preuve": "subprocess.run(_resolve_program([\"dart\", tmp_path]), capture_output=True, text=True, timeout=30) — no shell=True, argument list used throughout"
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as literals into source code injected into a temp file, never passed as command-line arguments to dart. The only CLI args are [\"dart\", tmp_path] where tmp_path is a tempfile path."
+      "preuve": "Arguments are written as Dart source-code literals inside a generated .dart file, not passed as command-line arguments to dart. The dart binary only receives the temp file path."
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "The sumList tool generates a Dart list literal with the form ('<double>[', ']', 'float', False), producing e.g. `<double>[1.0, 2.0]`. However, Dart's typed list literal syntax is `<double>[...]` only when constructing a List<double>; this is valid Dart syntax and should work correctly. No actual bug here — this is correct.",
-      "severite": "mineur",
-      "critere": "fidelity",
-      "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [('<double>[', ']', 'float', False)])]",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    },
-    {
-      "description": "The warmup driver script uses `void main() { print(\"ok\"); }` which is a valid minimal Dart program, but `out` variable is computed but never used in _warm_up(). This is a harmless dead variable (no runtime impact).",
-      "severite": "mineur",
-      "critere": "structure",
-      "extrait_code": "out = os.path.join(tmp_dir, \"main\" + (\".exe\" if os.name == \"nt\" else \".out\"))",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_script helper shared by all tools, _to_literal/_quote_string/_arg_literal helpers for safe code generation, _build_http_app isolating the HTTP/OAuth infrastructure, and a warmup mechanism for toolchain cold starts. The only minor redundancy is a dead `out` variable in _warm_up(). Fits the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are covered by 4 working tools. No operation is missing or excluded without justification. 10/10.",
-    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header, audience and expiry checked, RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource/mcp), origin validation enforced, login page escaped, no token passthrough (N/A for codebase). All dynamic security tests pass. 10/10.",
-    "docs": "Each tool has a clear docstring describing its purpose, the parameter, and return value. Prompts are present and useful. MCP annotations are present on all tools. The readOnlyHint=False on purely computational tools is per design for codebase servers (rule 22). Minor: 'Returns: Result of the Dart function.' is generic but acceptable. Fits 8-9 band.",
-    "fidelity": "Parameter types match the source facts: n: int for isPrime/factorial, s: str for reverseString (source says 'untyped', str is reasonable), numbers: list[float] for sumList (source says List<double>). The Dart list literal form '<double>[...]' is correct Dart syntax. Function call expressions match the source function names exactly. 9/10.",
-    "robustness": "No shell injection path: subprocess called with explicit argv, dart interpreter resolved via shutil.which, tool arguments escaped via _quote_string('json_dollar') for strings and repr() for numbers, list items validated by _item_literal(), _MAX_ARG_CHARS bounds input size, timeout=30 on subprocess, warmup timeout=120. No injection paths identified. 9/10."
+    "structure": "The code is well-factored: a single _run_script helper shared by all tools, _to_literal/_quote_string/_arg_literal/_item_literal form a clean escaping stack, the OAuth/auth infrastructure is fully isolated in _build_http_app(). No redundant mechanisms or logic duplication per tool. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations (isPrime, factorial, reverseString, sumList) are exposed as working tools. No operations are excluded or duplicated. Scores in the 9-10 band.",
+    "auth": "All security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience+expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. WWW-Authenticate carries resource_metadata. Passthrough is non-applicable. No gaps found. Scores in the 9-10 band.",
+    "docs": "Each tool has a clear, specific description explaining what the function does and when to use it, with Args and Returns sections. Parameter descriptions are concise and accurate. Prompts are well-described. No destructive actions to flag. Scores in the 9-10 band.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str for reverseString, numbers as list[float] for sumList (matching List<double>). The list form ('<double>[', ']', 'float', False) correctly serializes floats as Dart double literals. No type mismatches observed. Scores in the 9-10 band.",
+    "robustness": "Timeout of 30s on subprocess, _check_arg_size limits input size, Dart literals properly escaped with json_dollar style preventing interpolation injection, shell=False throughout, no option injection path (arguments go into source code not CLI args), warmup mechanism with bounded timeout. Scores in the 9-10 band."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 9.5,
     "coverage": 10.0,
-    "auth": 10.0,
-    "docs": 8.0,
-    "fidelity": 9.0,
-    "robustness": 9.0
+    "auth": 9.5,
+    "docs": 9.0,
+    "fidelity": 9.5,
+    "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.5,
   "points_forts": [
-    "Complete and conformant OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience/expiry checking, and origin validation — all dynamic security tests pass.",
-    "All 4 source operations are covered by working tools with correct parameter types and function call expressions.",
-    "Excellent injection prevention: Dart string interpolation ($-signs) neutralized by json_dollar escaping, numeric args via repr(), list items validated, subprocess called without shell, input size bounded by MCP_MAX_ARG_CHARS.",
-    "Well-factored structure: single _run_script helper, shared literal-escaping helpers, toolchain warmup mechanism for cold Dart starts, per-task ContextVar for token isolation.",
-    "MCP annotations present on all tools; tool call logging (OWASP MCP08) and read-only mode (OWASP MCP02) implemented; prompts are useful and well-formed."
+    "All 4 source operations correctly exposed with accurate parameter types, including proper List<double> handling with float Dart literals.",
+    "Excellent security posture: token strictly from Authorization header only, every MCP route authenticated, login page fully HTML-escaped, origin validated, JWT audience and expiry enforced per RFC 8707.",
+    "RFC 9728 compliant: /.well-known/oauth-protected-resource endpoint present, WWW-Authenticate carries resource_metadata URL in 401 responses.",
+    "Dart string literals properly escaped for interpolation injection prevention (json_dollar style escapes $ signs), with configurable argument size limit.",
+    "Well-factored architecture: single _run_script shared helper, clean escaping stack, warmup mechanism with background thread to handle cold-start latency, no-shell subprocess invocation."
   ],
   "ameliorations_prioritaires": [
-    "The docstring return descriptions are generic ('Result of the Dart function.') — describing the actual return type (bool for isPrime, int for factorial, String for reverseString, double/num for sumList) would improve usability for LLM clients.",
-    "The dead variable `out` in _warm_up() (the compiled output path) can be removed to clean up the warmup code."
+    "Consider adding a brief note in tool docstrings that results are returned as strings (Dart stdout) to set accurate expectations for callers.",
+    "The _PROMPTS check_number_properties prompt suggests computing factorial of a potentially large number which could timeout or produce a very large result — adding a note about practical limits in the prompt description would improve UX."
   ],
-  "verdict_beta": "Excellent server. All 4 operations are covered, security is fully conformant (OAuth 2.0 + PKCE, RFC 9728, origin validation, injection-safe Dart literal generation), and the code is well-structured. Only minor cosmetic issues found (generic return descriptions, one dead variable). Ready for production use with the dart interpreter available.",
+  "verdict_beta": "High-quality MCP server for Dart utility functions. All 4 operations are correctly exposed, the authentication infrastructure is fully compliant with the MCP specification and RFC 8707, literals are properly escaped for Dart, and the code is cleanly factored. Ready for production use with the standard caveat that Dart must be installed on the host.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -122,13 +103,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "readOnlyHint=False is set on utils_isprime and utils_factorial, which are purely computational read-only operations (isPrime, factorial). For a codebase server, rule 22 states readOnlyHint=False is deliberate for codebase tools because the server cannot see side effects — this is by design and correct per the evaluation rules.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    },
-    {
       "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to the purely computational tools (isPrime, factorial, reverseString, sumList) if a future version of mcp-forge can determine that the Dart functions have no side effects — though for codebase servers this is intentionally left as False per current design.",
+      "description": "The readOnlyHint=False annotation on utils_isprime (isPrime) is consistent with codebase policy but could be reconsidered if the function is ever confirmed to be purely computational with no side effects — though current policy is correct.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -138,26 +114,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.5,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 9.5,
       "coverage": 10.0,
-      "auth": 10.0,
-      "docs": 8.0,
-      "fidelity": 9.0,
-      "robustness": 9.0
+      "auth": 9.5,
+      "docs": 9.0,
+      "fidelity": 9.5,
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58149,
-  "chars_evaluated": 58149,
+  "chars_total": 59428,
+  "chars_evaluated": 59428,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24517,
-    "output_tokens": 2258,
+    "input_tokens": 24876,
+    "output_tokens": 1743,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

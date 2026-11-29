@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,23 +199,23 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `utils_is_prime`
 
-Check whether a number is prime. Use this to test primality of positive integers.
+Determine if a number is prime. Use this to check primality of integers for mathematical analysis or validation.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | Non-negative integer to test for primality (u64) |
+| `n` | `int` | ✅ | Non-negative integer to test for primality |
 
 ### `utils_factorial`
 
-Calculate the factorial of a non-negative integer. Use this to compute n! for mathematical or combinatorial operations.
+Compute the factorial of a non-negative integer. Use this for combinatorial calculations or mathematical computations.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | Non-negative integer to calculate factorial for (u64) |
+| `n` | `int` | ✅ | Non-negative integer for which to calculate factorial |
 
 ### `utils_reverse_string`
 
-Reverse a string character-by-character. Use this to invert string order for text manipulation tasks.
+Reverse the character order of a string. Use this for string manipulation tasks like palindrome checking or text transformation.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -216,18 +223,17 @@ Reverse a string character-by-character. Use this to invert string order for tex
 
 ### `utils_sum_list`
 
-Calculate the sum of numeric values in a list. Use this to aggregate floating-point numbers.
+Calculate the sum of numeric values in a list. Use this for aggregating numerical data or financial calculations.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `numbers` | `list[float]` | ✅ | Array of floating-point numbers to sum (f64 elements) |
+| `numbers` | `list[float]` | ✅ | Array of numeric values to sum |
 
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `check_prime_number`: Determine if a number is prime and return the result.
-  - `compute_factorial`: Calculate the factorial of a non-negative integer for combinatorial problems.
-  - `analyze_numeric_list`: Calculate the sum of numbers in a list and optionally reverse a label or description.
+  - `check_prime_numbers`: Identify which numbers in a list are prime for mathematical analysis or number theory problems.
+  - `calculate_sum_and_factorial`: Aggregate numerical values and compute factorial for combinatorial or financial analysis.
 
 ### Size of the tool list
 

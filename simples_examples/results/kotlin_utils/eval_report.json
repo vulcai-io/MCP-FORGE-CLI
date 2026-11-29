@@ -45,51 +45,52 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style 'json_dollar' escapes '$' to avoid Kotlin string interpolation: `json.dumps(value).replace(\"$\", \"\\\\$\")`"
+      "preuve": "_quote_string with 'json_dollar' style: json.dumps(value).replace(\"$\", \"\\\\$\") neutralizes Kotlin string interpolation; list items use _item_literal with float/int/bool/str type checks"
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run called without shell=True: `subprocess.run(_resolve_program([\"kotlin\", tmp_path]), capture_output=True, text=True, timeout=20)`"
+      "preuve": "subprocess.run(_resolve_program([\"kotlin\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used"
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "User arguments are written as Kotlin literals inside the script source, not passed as command-line arguments. The only argv items are [\"kotlin\", tmp_path] where tmp_path is a tempfile path."
+      "preuve": "Arguments are written as Kotlin literals into the driver source code, not passed as command-line arguments to kotlin. tmp_path is a tempfile path, not user-controlled."
     }
   ],
   "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_script() helper is shared by all tools, _to_literal/_quote_string/_arg_literal form a coherent escaping pipeline, the OAuth infrastructure is cleanly separated in _build_http_app(), and there are no competing mechanisms. Minor redundancy: `import json as _res_json` and `from pathlib import Path as _ResPath` are imported but never used in the visible code, however pyflakes reports no undefined names so these are likely used elsewhere or are harmless leftover aliases.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete with no unjustified exclusions.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with all security checks confirmed by dynamic tests: token from header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present. No passthrough for non-proxy mode. The implementation is conformant with the MCP specification.",
-    "docs": "Each tool has a clear docstring describing its purpose, parameters with types and semantics, and return value. Prompts are well-described and reference valid tools. No destructive actions to flag. Descriptions are accurate and not misleading.",
-    "fidelity": "Parameter types match the source: n as int for isPrime/factorial (declared Int), s as str for reverseString (declared String), numbers as list[float] for sumList (declared List<Double>). The listOf<Double>(...) form is correctly generated for the array parameter. The _arg_literal form ('listOf<Double>(', ')', 'float', False) correctly maps Python floats to Kotlin Double literals.",
-    "robustness": "Kotlin string literals are properly escaped for $ interpolation via json_dollar style. No shell is used. No option injection path. Argument size is bounded by _MAX_ARG_CHARS. Timeouts are set (20s tool, 120s warmup). Error handling covers OSError, subprocess errors, and TimeoutExpired. The warmup mechanism prevents cold-start timeouts from affecting users."
+    "structure": "The server is well-structured: a single shared _run_script helper eliminates per-tool repetition, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent literal escaping pipeline, and the OAuth/auth infrastructure is factored into _build_http_app(). No competing mechanisms or dead code paths. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are exposed as working tools with correct function names and parameter types. 100% coverage, no unjustified exclusions. Scores in the 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. WWW-Authenticate includes resource_metadata. No passthrough (non_applicable for codebase). Scores in the 9-10 band.",
+    "docs": "Each tool has a clear docstring describing purpose, parameter constraints, and return value. The return description 'Result of the Kotlin function.' is somewhat generic but not misleading. Two prompts are defined and validate correctly. No destructive actions to flag. Minor generic return descriptions keep it from a perfect 10.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str for reverseString, numbers as list[float] for sumList (matching List<Double>). List argument uses ('listOf<Double>(', ')', 'float', False) form, correctly generating listOf<Double>(...) with float literals. All function call expressions match source names exactly.",
+    "robustness": "Kotlin string interpolation injection is neutralized via json_dollar style ($ -> \\$). No shell is used. Arguments are size-bounded via _check_arg_size (MCP_MAX_ARG_CHARS). List items are type-checked. Timeouts are set (20s tool, 120s warmup). Error messages are clear. Warmup hint added on timeout/build failure. No injection path identified."
   },
   "scores_par_critere": {
-    "structure": 8.5,
+    "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
+    "docs": 7.5,
     "fidelity": 9.5,
-    "robustness": 9.0
+    "robustness": 9.5
   },
   "score_global": 9.2,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation fully conformant with MCP specification, confirmed by dynamic security tests on all critical paths",
-    "All 4 source operations are covered by working, well-documented tools with correct parameter types",
-    "Excellent security posture: Kotlin string interpolation ($) correctly escaped, no shell, no option injection, bounded inputs, proper error handling",
-    "Well-factored shared infrastructure: single _run_script() helper, coherent literal escaping pipeline with _to_literal/_quote_string/_arg_literal",
-    "Toolchain warm-up mechanism prevents cold-start timeout failures on first tool calls",
-    "RFC 9728 /.well-known/oauth-protected-resource metadata endpoint present with proper WWW-Authenticate challenge",
-    "Per-request tool call logging (OWASP MCP08) without leaking arguments or secrets"
+    "Complete 100% coverage of all 4 source operations with correctly typed and named tools",
+    "Robust Kotlin string literal escaping with json_dollar style neutralizing $-interpolation injection (CWE-94)",
+    "Fully conformant OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, and all dynamic security tests passing",
+    "Single shared _run_script helper eliminates code repetition across tools; coherent literal pipeline (_to_literal/_quote_string/_arg_literal/_item_literal)",
+    "No shell usage in subprocess calls; external program resolved to full path with PATHEXT support on Windows",
+    "Toolchain warmup mechanism prevents false timeout errors on first run, with clear user hint",
+    "MCP_READ_ONLY mode and per-call logging (OWASP MCP08) implemented without leaking arguments or secrets"
   ],
   "ameliorations_prioritaires": [
-    "Remove unused imports `import json as _res_json` and `from pathlib import Path as _ResPath` to keep the codebase clean (though harmless)",
-    "Add MCP tool annotations `title` values that more closely match the Kotlin function names for discoverability"
+    "Tool return descriptions ('Result of the Kotlin function.') could be more specific, e.g. describing the expected output type or format (Boolean for isPrime, Long/BigInteger for factorial, String for reverseString, Double for sumList)",
+    "Consider adding parameter validation for negative inputs to factorial (n >= 0) at the MCP layer to give clearer error messages before invoking Kotlin",
+    "The two prompts cover only isPrime and factorial; adding prompts for reverseString and sumList would improve discoverability"
   ],
-  "verdict_beta": "Excellent server. All 4 operations are covered, the OAuth/PKCE security implementation is complete and passes all dynamic security tests, Kotlin string interpolation is correctly escaped, and the code is well-structured with shared helpers. Minor cosmetic issues (unused import aliases) do not affect functionality or security. Ready for production use with the standard caveat that `kotlin` must be on the PATH and the source file accessible.",
+  "verdict_beta": "Excellent server. All 4 operations are covered, the security posture is strong (all dynamic tests pass, full OAuth 2.0 + PKCE conformance, no injection paths), and the code is well-structured with shared helpers. Minor improvements are limited to slightly generic return descriptions in docstrings. Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -105,8 +106,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to utils_isprime, utils_factorial, utils_reversestring, and utils_sumlist since these are purely computational functions — though as a codebase server the generator correctly sets readOnlyHint=False per design rules",
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on codebase tools is intentional per rule 22, so no bug there. However, the utils_isprime and utils_factorial tools accept integer parameters (n: int) but _arg_literal is called with form=None, which calls _to_literal. For integer inputs, _to_literal returns repr(value) which for Python int is correct. No real bug here — this is intentional. Reviewing for actual bugs only: none found that meet bloquant/majeur threshold.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -118,24 +119,24 @@
   "scores_bruts": {
     "score_global": 9.2,
     "scores_par_critere": {
-      "structure": 8.5,
+      "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
+      "docs": 7.5,
       "fidelity": 9.5,
-      "robustness": 9.0
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58909,
-  "chars_evaluated": 58909,
+  "chars_total": 59193,
+  "chars_evaluated": 59193,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24705,
-    "output_tokens": 1753,
+    "input_tokens": 24804,
+    "output_tokens": 1893,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

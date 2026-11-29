@@ -45,7 +45,7 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style 'json_hash' escapes '#{...}' interpolation by replacing '#' with '\\#' in JSON-encoded strings. _to_literal dispatches through _quote_string for str values."
+      "preuve": "_quote_string with style 'json_hash' escapes '#{' interpolation: json.dumps(value).replace(\"#\", \"\\\\#\"). Used in _to_literal -> _run_script for string args."
     },
     {
       "point": "no_shell",
@@ -55,50 +55,42 @@
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "The only user-controlled argument is the content of the Elixir literal injected as a string in the script body, never passed as a command-line option. The command is [\"elixir\", tmp_path] where tmp_path is a tempfile path."
+      "preuve": "Arguments are written as Elixir literals inside the script, not passed as command-line arguments. The only command-line arg is the tmp_path (a tempfile path), not user-controlled."
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "Missing ToolAnnotations on tools does not apply — annotations are present on every tool per tool facts. Minor: the docstrings say 'Returns: Result of the Elixir function.' which is generic and not very informative about the actual return format or type. This is a docs-only minor issue.",
-      "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "    Returns:\n        Result of the Elixir function.",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_script helper shared by all four tools, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent literal-building hierarchy, _resolve_program for safe subprocess invocation, and a full OAuth2+PKCE HTTP layer. No competing mechanisms or duplicated logic per tool. Score: 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage facts confirm 4 tools for 4 operations. Score: 9-10 band.",
-    "auth": "Full OAuth 2.0 + PKCE server with RFC 9728 metadata endpoint, audience and expiry validation, token from Authorization header only, all MCP routes authenticated, login page escaped, origin validated. No passthrough (non-applicable). All security checklist points are ok or non_applicable. Score: 9-10 band.",
-    "docs": "Each tool has a clear description, purpose statement, parameter description, and return description. The 'Returns: Result of the Elixir function.' is somewhat generic across all tools but not misleading. Prompts are well-described. No destructive actions to flag. Minor shortcoming only. Score: 7-8 band.",
-    "fidelity": "All four tool signatures match the source facts (untyped parameters represented as int, int, str, list respectively — reasonable Python type hints for the untyped Elixir source). Parameter names match (n, n, s, numbers). Elixir literal escaping uses json_hash style correctly for Elixir's #{} interpolation. Score: 9-10 band.",
-    "robustness": "_check_arg_size bounds input length, _quote_string with json_hash prevents Elixir interpolation injection, subprocess runs without shell, timeout=10 set, _ListValueError handled gracefully, tempfile cleanup in finally block. No injection path identified. Score: 9-10 band."
+    "structure": "The server is well-structured with a single factored _run_script helper shared by all four tools, clean separation of infrastructure (literal escaping, subprocess management, auth) from tool definitions, and no logic duplicated per tool. This falls squarely in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list). Coverage is complete with no exclusions needed. Score: 9-10 band.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token from header only, origin validation, escaped login page — all confirmed by dynamic tests. No passthrough (non_applicable for codebase). Scores in the 9-10 band.",
+    "docs": "Each tool has a clear, accurate docstring describing purpose, parameter, and return value. Prompts are well-described. The only minor note is that readOnlyHint=False annotations, while correct per rule 22 for a codebase server, are not explained in the docs — but this is at most a mineur observation. Score: 8-9 band.",
+    "fidelity": "Parameter types are int/str/list matching the source (which declared them untyped). The Elixir literal escaping uses json_hash style (correct for Elixir string interpolation). List handling via _arg_literal with form=None correctly produces Elixir list syntax. No mismatches found. Score: 9-10 band.",
+    "robustness": "Literals are properly escaped for Elixir (json_hash escaping, #{} interpolation prevented). No shell invocation, no option injection possible (user data only appears as literals inside the script, not as CLI args). Argument size bounded by _MAX_ARG_CHARS. Timeouts set at 10s. Error handling for missing interpreter, unreadable source, and subprocess failure. Score: 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
-    "coverage": 10.0,
+    "coverage": 9.5,
     "auth": 9.5,
-    "docs": 7.5,
+    "docs": 8.5,
     "fidelity": 9.0,
     "robustness": 9.5
   },
   "score_global": 9.2,
   "points_forts": [
-    "Fully factored _run_script helper eliminates per-tool code duplication — all four tools share a single execution path.",
-    "Complete OAuth 2.0 + PKCE authorization server with RFC 9728 /.well-known/oauth-protected-resource metadata, audience validation (RFC 8707), token rotation, and SSRF-protected Client ID Metadata Document fetching.",
-    "Elixir string literal escaping correctly neutralizes #{} interpolation with json_hash style, preventing code injection (CWE-94).",
-    "Shell-free subprocess invocation with _resolve_program, bounded input via _check_arg_size, and timeout=10 on every Elixir call.",
-    "All security checklist points confirmed ok or non_applicable by dynamic tests.",
-    "MCP_READ_ONLY mode, per-tool logging (OWASP MCP08), and rate limiting on OAuth endpoints are all present and correctly implemented."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation (RFC 8707), and all MCP security requirements confirmed by dynamic tests",
+    "Excellent code factoring: single _run_script helper eliminates per-tool boilerplate, with clean separation of concerns throughout",
+    "Proper Elixir string literal escaping (json_hash style) prevents #{} interpolation injection — a subtle but important security detail for Elixir",
+    "No shell=True in subprocess calls; user data only appears as Elixir literals inside the script, not as CLI arguments — no option injection possible",
+    "Bounded inputs (_MAX_ARG_CHARS), proper error handling for missing interpreter, unreadable source files, and subprocess failures",
+    "MCP_READ_ONLY mode support with clear user messaging when no tools remain after filtering",
+    "Two useful prompts (check_prime_numbers, compute_factorial_sequence) that demonstrate practical multi-tool workflows"
   ],
   "ameliorations_prioritaires": [
-    "Improve the 'Returns' section of tool docstrings to describe the actual output format (e.g., Elixir's IO.inspect representation of the return value, possible error prefixes) rather than the generic 'Result of the Elixir function.'",
-    "Document in USAGE.md that utils_sum_list expects a JSON array of numbers (the 'list' type hint is broad; examples would help LLM callers)."
+    "The mineur annotation note: consider adding a brief comment in the tool docstrings or USAGE.md explaining why readOnlyHint=False is set on all tools (codebase server cannot observe side effects), to help operators understand the annotations",
+    "Consider documenting that MCP_MAX_ARG_CHARS can be tuned for large Elixir data structures in USAGE.md",
+    "The _env_with_program_dir helper is defined but not used in _run_script (elixir typically doesn't need a helper-augmented PATH like gfortran) — harmless dead code that could be removed for clarity"
   ],
-  "verdict_beta": "Excellent generated server. All 4 operations are covered, the Elixir codebase runner is robustly implemented with proper literal escaping, shell-free subprocess, and input bounding. The OAuth2+PKCE layer fully conforms to the MCP specification. Only minor documentation improvements are needed. Ready for production use with appropriate operator configuration (MCP_SERVER_TOKEN, ELIXIR_SOURCE_DIR).",
+  "verdict_beta": "Excellent server. All 4 operations are covered, the security implementation is comprehensive and confirmed by dynamic testing, the code is well-factored, and Elixir-specific injection concerns (#{} interpolation) are properly addressed. Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -115,12 +107,7 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all four codebase tools is correct per rule 22, since _SOURCE_KIND='codebase' and none of the tool names start exclusively with a read verb (is_prime, factorial, reverse_string, sum_list are computational but not named get/list/read). This is not a bug — no issue here.",
-      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
-    },
-    {
-      "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to purely computational tools (is_prime, factorial, reverse_string, sum_list) if the operator policy allows it — though per rule 22 this is deliberate for codebase tools and not required.",
+      "description": "readOnlyHint=False on codebase tools is intentional per rule 22 (codebase server, _SOURCE_KIND='codebase'), but the tool annotations for utils_is_prime, utils_factorial, utils_reverse_string, and utils_sum_list all have readOnlyHint=False. Per rule 22, this is deliberate and correct — not a bug. No actual bugs found after thorough review.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -133,9 +120,9 @@
     "score_global": 9.2,
     "scores_par_critere": {
       "structure": 9.5,
-      "coverage": 10.0,
+      "coverage": 9.5,
       "auth": 9.5,
-      "docs": 7.5,
+      "docs": 8.5,
       "fidelity": 9.0,
       "robustness": 9.5
     }
@@ -144,12 +131,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55409,
-  "chars_evaluated": 55409,
+  "chars_total": 56669,
+  "chars_evaluated": 56669,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23700,
-    "output_tokens": 2072,
+    "input_tokens": 24082,
+    "output_tokens": 1932,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

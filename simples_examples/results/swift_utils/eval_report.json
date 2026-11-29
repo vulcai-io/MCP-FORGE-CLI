@@ -45,50 +45,63 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_unicode_brace_escapes() for Swift strings: escapes backslash, double-quote, and control chars as \\u{X}; _quote_string(value, \"swift\") called from _to_literal for str values"
+      "preuve": "_unicode_brace_escapes() handles \\, \", and control characters for Swift strings. _quote_string(value, 'swift') is used for str values."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"swift\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used"
+      "preuve": "subprocess.run(_resolve_program(['swift', tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as Swift literals into source code inside a temp file, then passed as the script path to swift. The user-controlled value cannot be read as a swift CLI option."
+      "preuve": "Tool arguments are injected as Swift literals inside the source code string (call_expr), not as command-line arguments to subprocess. The only subprocess args are ['swift', tmp_path] where tmp_path is a tempfile path."
     }
   ],
-  "bugs_critiques": [],
+  "bugs_critiques": [
+    {
+      "description": "Missing docstring annotation about the Swift warm-up delay. When the first tool call times out due to Swift toolchain initialization, the returned error message provides a hint, which is good. However, tool docstrings do not mention the potential ~2 minute delay on first use, which could confuse users. This is a minor docs issue.",
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "    Returns:\n        Result of the Swift function.",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    }
+  ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single shared _run_script() helper factored out for all tools, clean separation of auth/OAuth infrastructure, escaping utilities, and tool definitions. No competing mechanisms or logic duplication. Imports are clean with no redundancies.",
-    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are exposed as working tools. No operation is missing or excluded without justification.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token from header only, origin validation, escaped login page, rate limiting — all confirmed by dynamic tests. No passthrough for this codebase server.",
-    "docs": "Each tool has a clear docstring describing its purpose, arguments with types and constraints, and return value. Prompts are well-described. No destructive actions to flag. Minor: annotations readOnlyHint=False for all codebase tools is deliberate per rule 22.",
-    "fidelity": "All 4 tools faithfully match their source signatures: n: int for isPrime and factorial (declared Int), s: str for reverseString (declared String, untyped in source), numbers: list[float] for sumList (declared [Double]). The list literal form ('float') correctly generates Swift [Double] literals.",
-    "robustness": "No shell, no injection path, literals properly escaped for Swift via _unicode_brace_escapes(), input size bounded by _MAX_ARG_CHARS, timeouts explicit (20s tool, 120s warmup), warmup thread prevents cold-start failures. Static analysis (bandit) clean."
+    "structure": "The code is well-structured with a single shared _run_script() helper factored out for all four tools, _to_literal()/_quote_string()/_arg_literal() for literal generation, _resolve_program() for subprocess, and a clean warmup mechanism. No logic is duplicated per tool. The auth infrastructure is complete and cleanly separated. This is 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis (isPrime, factorial, reverseString, sumList) are exposed as working MCP tools. 100% coverage, no exclusions. This is 9-10 band.",
+    "auth": "Full OAuth 2.0 + PKCE server with RFC 9728 metadata endpoint, audience validation, token from header only, origin validation, login page escaped, no passthrough. All dynamic security tests pass. No major gaps found. This is 9-10 band.",
+    "docs": "Each tool has a clear description, parameter descriptions and return description. The warm-up delay is not mentioned in docstrings (minor usability gap). The prompts are well-designed and reference valid tools. Overall fits 8-9 band.",
+    "fidelity": "Parameter types are faithfully reproduced: n:int for isPrime/factorial (Int in Swift), s:str for reverseString (untyped String), numbers:list[float] for sumList ([Double] in Swift). The list form ('[', ']', 'float', False) correctly maps [Double] to a list of floats. No mismatches. This is 9-10 band.",
+    "robustness": "No shell is used, no option injection possible, literals are properly escaped with _unicode_brace_escapes for Swift, argument size is bounded by _MAX_ARG_CHARS, timeouts are set (20s tool, 120s warmup), and errors from subprocess are cleanly returned. No injection paths found. This is 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
+    "docs": 8.0,
     "fidelity": 9.5,
     "robustness": 9.5
   },
-  "score_global": 9.4,
+  "score_global": 9.3,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 /.well-known/oauth-protected-resource metadata, audience validation (RFC 8707), and all MCP routes authenticated — confirmed by dynamic tests.",
-    "All 4 source operations correctly exposed with faithful parameter types and proper Swift literal escaping (_unicode_brace_escapes) preventing code injection.",
-    "Single _run_script() helper cleanly factored out, eliminating per-tool duplication — well-structured codebase server pattern.",
-    "Toolchain warmup mechanism with background thread prevents cold-start timeouts on first use.",
-    "MCP_READ_ONLY mode, per-call tool logging, and bounded argument size (MCP_MAX_ARG_CHARS) show production-grade operational care.",
-    "No shell usage; subprocess called with argument list; no option injection path possible since user values are injected as Swift literals into a temp file, not as CLI arguments."
+    "Complete and correct coverage of all 4 source operations with working Swift codebase tools.",
+    "Excellent code structure: single _run_script() helper shared by all tools, no per-tool logic duplication, clean separation of concerns.",
+    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation (RFC 8707), token-only-from-header enforcement, origin validation, rate limiting, and escaped login page — all verified by dynamic security tests.",
+    "Swift-specific string escaping via _unicode_brace_escapes() correctly handles backslash, double-quote, and control characters with \\u{X} syntax, preventing code injection.",
+    "Toolchain warm-up mechanism gracefully handles Swift compiler initialization delays with background threading and appropriate timeout hints.",
+    "Argument size bounding via _MAX_ARG_CHARS and configurable via environment variable.",
+    "No shell usage in subprocess calls; arguments are passed as a list with _resolve_program() for cross-platform compatibility including Windows PATHEXT resolution.",
+    "Three well-designed prompts covering key use cases, referencing valid tools."
   ],
   "ameliorations_prioritaires": [
-    "The _env_with_program_dir helper is defined but not used in _run_script (only _resolve_program is used); removing the unused helper would improve clarity.",
-    "docs: tool return descriptions ('Result of the Swift function') are generic — specifying the actual return type (Bool, Int, String, Double) would improve LLM usability."
+    "Add a note in tool docstrings (or in the server instructions) about the potential ~2 minute warm-up delay on first Swift compilation, so LLM clients can set user expectations appropriately.",
+    "Consider marking purely computational tools (isPrime, factorial, reverseString, sumList) with a note that they are read-only by nature but cannot be annotated readOnlyHint=True due to codebase server limitations — this could be documented in USAGE.md.",
+    "The _WARMUP_HINT message is added to timeout errors but not to cases where the warmup itself failed (_warmup_state['error'] != ''): consider also surfacing the warm-up error message directly in tool call responses for better diagnostics."
   ],
-  "verdict_beta": "High-quality generated MCP server for Swift utility functions. All 4 operations are correctly exposed, security posture is excellent (confirmed by dynamic tests), and the code is well-structured with no critical bugs. Ready for production use with Swift installed on the target machine.",
+  "verdict_beta": "Excellent server. All 4 Swift utility operations are covered, the code is cleanly structured with well-factored helpers, the OAuth/PKCE auth stack is complete and passes all dynamic security tests, and Swift literal escaping correctly prevents code injection. Only minor documentation gaps (no mention of first-run warm-up delay in tool docstrings) prevent a perfect score. Ready for production use with Swift installed.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -104,8 +117,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to utils_isprime, utils_reversestring, and utils_sumlist since these are purely computational with no side effects — though rule 22 notes this is deliberate for codebase servers.",
+      "field": "bugs_critiques",
+      "description": "readOnlyHint=False on all codebase tools (isPrime, factorial, reverseString, sumList) is correct per rule 22 for codebase servers, and consistent with _SOURCE_KIND='codebase'. However, isPrime and factorial conceptually produce no side effects. Per rule 22, codebase tools are never marked read-only — this is deliberate and not a bug.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -115,12 +128,12 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.4,
+    "score_global": 9.3,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
+      "docs": 8.0,
       "fidelity": 9.5,
       "robustness": 9.5
     }
@@ -129,12 +142,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58392,
-  "chars_evaluated": 58392,
+  "chars_total": 59549,
+  "chars_evaluated": 59549,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24582,
-    "output_tokens": 1621,
+    "input_tokens": 24952,
+    "output_tokens": 2027,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

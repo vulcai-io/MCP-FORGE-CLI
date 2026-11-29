@@ -18,7 +18,14 @@ Test it with MCP Inspector:
 mcp dev server.py
 ```
 
-> Without `MCP_SERVER_TOKEN`, the server is open (local development mode). Set `MCP_SERVER_TOKEN` to secure connections.
+> Without `MCP_SERVER_TOKEN`, `/mcp` accepts every request without authentication, so the
+> server listens on `127.0.0.1` only (this machine) and says so at startup. To open it to the
+> network, set `MCP_SERVER_TOKEN` (see section 2): it then listens on every interface, and
+> every request must carry the token or an OAuth access token.
+>
+> **In a container** (Docker…), set `MCP_SERVER_TOKEN` too: without it, the server listens on
+> `127.0.0.1` inside the container and cannot be reached from the host, even with a published
+> port (`-p 8000:8000`). In local stdio mode (`mcp run server.py`), no token is needed.
 >
 > OAuth codes are kept in the process memory: run **a single worker**
 > (the default behaviour of `python server.py`).
@@ -43,7 +50,7 @@ python server.py
 | Variable | Role | When to set it |
 |----------|------|----------------|
 | `MCP_SERVER_URL` | Public URL of the server (e.g. `https://my-server.com`) | Always, for a remote server |
-| `MCP_SERVER_TOKEN` | Password to connect to the MCP server | Always, for a remote server |
+| `MCP_SERVER_TOKEN` | Password to connect to the MCP server; without it, the server listens on `127.0.0.1` only | Always, for a remote server |
 | `BEARER_TOKEN` | API key used to call the downstream API | **Shared mode**: one key for everyone |
 | `OAUTH_ALLOWED_REDIRECT_HOSTS` | Hosts allowed as OAuth `redirect_uri` (e.g. `claude.ai,localhost,127.0.0.1`) | **Required in production**, see below |
 | `OAUTH_ALLOWED_REDIRECT_URIS` | Exact redirect URIs, e.g. an app's private scheme (`cursor://anysphere.cursor-mcp/oauth/callback`) | If a client uses neither https nor loopback |
@@ -192,45 +199,45 @@ Or add it by hand to `.mcp.json` (at the root of the project):
 
 ### `utils_is_prime`
 
-Determine if a number is prime. Use this to check primality of integers for mathematical analysis or validation.
+Determine whether a number is prime. Use this to verify primality of integers for mathematical validation or number theory operations.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | The number to check for primality. Must be a positive integer. |
+| `n` | `int` | ✅ | Integer to check for primality. Must be a positive integer. |
 
 ### `utils_factorial`
 
-Compute the factorial of a non-negative integer. Use this for combinatorial calculations or mathematical computations requiring n!.
+Calculate the factorial of a non-negative integer. Use this for combinatorial calculations or mathematical computations requiring n!.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `n` | `int` | ✅ | The number to calculate factorial for. Must be a non-negative integer. |
+| `n` | `int` | ✅ | Non-negative integer for which to compute the factorial. Typically n >= 0. |
 
 ### `utils_reverse_string`
 
-Reverse the character order of a string. Use this for string manipulation tasks like palindrome checks or text reversal.
+Reverse the character order of a string. Use this for text manipulation tasks like palindrome checking or reversing sequences.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `s` | `str` | ✅ | The string to reverse. |
+| `s` | `str` | ✅ | String to reverse. Can contain any characters including spaces and special characters. |
 
 ### `utils_sum_list`
 
-Calculate the sum of all numeric values in a list. Use this for aggregating numerical data or computing totals.
+Calculate the total sum of numeric values in a list. Use this for aggregating numerical data or computing totals.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `numbers` | `list` | ✅ | Array of numeric values to sum. Each element should be a number. |
+| `numbers` | `list` | ✅ | Array of numeric values to sum. Elements should be numbers (integers or floats). |
 
 ### Resources and prompts
 
 - **Prompts**: request templates proposed by the LLM at generation time, then checked (they name tools of the server, and none contains a suspicious instruction). Your MCP client offers them to the user:
-  - `check_prime_and_factorial`: Analyze a number by checking if it's prime and computing its factorial.
-  - `sum_and_analyze_numbers`: Calculate the total sum of numbers and perform primality checks on the result.
+  - `validate_prime_numbers`: Verify which numbers in a list are prime for mathematical validation or cryptography applications.
+  - `compute_combinatorics`: Calculate factorial values and sum results for combinatorial problem-solving.
 
 ### Size of the tool list
 
-This server exposes **4 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **3 KiB**, or **~0.7k tokens** (estimate, about 4 characters per token).
+This server exposes **4 tool(s)**. Their list (names, descriptions, parameters, output schemas) is about **3 KiB**, or **~0.8k tokens** (estimate, about 4 characters per token).
 
 Why it matters: the MCP client puts the full tool list in the LLM's context, **with every message**. A list that is too long:
 

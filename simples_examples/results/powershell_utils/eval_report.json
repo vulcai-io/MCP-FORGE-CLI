@@ -45,25 +45,25 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "PowerShell strings use _quote_string with style='powershell': single-quote wrapping with doubling of single quotes and typographic quotes via re.sub(\"['''‚‛]\", lambda m: m.group(0)*2, value)."
+      "preuve": "_quote_string with style='powershell' uses single-quote wrapping with doubling of typographic single quotes: `return \"'\" + re.sub(\"['''‚‛]\", lambda m: m.group(0) * 2, value) + \"'\"`"
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"powershell\", tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
+      "preuve": "subprocess.run called with a list `_resolve_program([\"powershell\", tmp_path])`, no shell=True. Static analyzer (bandit) reports no finding."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Arguments are written as literals into the PowerShell script body (not passed as CLI arguments to powershell), so they cannot be interpreted as powershell.exe options."
+      "preuve": "The tool argument is written as a PowerShell literal into a temp file and passed as a positional argument to the function; it cannot be parsed as a CLI option to powershell.exe."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "utils_get_sumlist passes the numbers list with form=None to _arg_literal, which calls _to_literal. For a list, _to_literal produces '@(1.0, 2.0, ...)' — a PowerShell array literal — which is correct for passing to Get-SumList. However, the declared type is 'double[]' and the tool parameter is list[float], so individual items are formatted by repr(value) via _to_literal for floats, which may produce Python-style reprs like '1e+300'. This is a minor fidelity concern but does not break typical calls.",
+      "description": "The `get_sum_list` tool accepts `numbers: list[float]` but passes it to `_arg_literal(value, None)` (form=None), so the list is serialized via `_to_literal` which produces PowerShell array syntax `@(1.0, 2.0, ...)` using `repr()` for floats. This is functionally correct for PowerShell. However, since `form=None` is used, the item-level type checking (`_item_literal` with kind='float') is bypassed — non-numeric values in the list would not be caught early. This is a minor robustness gap, not a crash.",
       "ligne": null,
       "severite": "mineur",
-      "critere": "fidelity",
+      "critere": "robustness",
       "extrait_code": "_literal_parts = [_arg_literal(_v, _f) for _v, _f in zip(_call_values, [None])]",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
@@ -71,35 +71,35 @@
     }
   ],
   "justifications_par_critere": {
-    "structure": "The code is well-factored: a single _run_script helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal helpers for PowerShell literal generation, _resolve_program for safe subprocess invocation, and a complete OAuth 2.0+PKCE HTTP app in _build_http_app. No logic is duplicated per tool. Minor redundancy: 'import json as _res_json' at module level while json is already imported — harmless duplicate alias. Score: 9.",
-    "coverage": "All 4 callable operations from the source analysis (Test-IsPrime, Get-Factorial, Get-ReverseString, Get-SumList) are exposed as working MCP tools. 100% coverage, no unjustified exclusions. Score: 10.",
-    "auth": "All security checklist points pass: token from Authorization header only, all MCP routes authenticated, login page escaped, origin validated, audience+expiry checked, no passthrough (N/A for codebase). RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource and /mcp. WWW-Authenticate carries resource_metadata. Full OAuth 2.0 + PKCE implementation. Score: 10.",
-    "docs": "All 4 tools have clear, faithful docstrings with parameter descriptions and return value explanation. The 3 prompts are well-described and reference valid tool names. No destructive actions to flag. Annotations present on every tool (title, readOnlyHint, destructiveHint). The only minor issue is that two bugs filed are very minor annotation observations, not real gaps. Score: 9.",
-    "fidelity": "Parameter types match the source: n as int for IsPrime/Factorial, s as str for ReverseString, numbers as list[float] for SumList (source: double[]). PowerShell call expressions match source function names exactly. The list parameter for Get-SumList uses form=None which produces @(...) via _to_literal — correct PowerShell array syntax. Score: 9.",
-    "robustness": "Timeout of 10s set on subprocess, _MAX_ARG_CHARS bounds input size, PowerShell strings properly escaped with single-quote doubling, no shell=True, no option injection path, temporary file cleaned up in finally block, OSError handled for missing source file. The only cosmetic concern is repr() for large floats in lists (scientific notation), which PowerShell handles fine. Score: 9."
+    "structure": "The server is well-structured: a single shared `_run_script` helper factored out for all tools, clean separation between MCP tool definitions and infrastructure, proper use of `_to_literal`/`_quote_string`/`_arg_literal` for literal generation, and a well-organized OAuth/HTTP layer. No competing mechanisms or duplicated logic per tool. Score band: 9-10.",
+    "coverage": "All 4 callable operations from the source analysis are covered by 4 tools (utils_test_isprime, utils_get_factorial, utils_get_reversestring, utils_get_sumlist). No operation is omitted. Score band: 9-10.",
+    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header (confirmed by dynamic test), every MCP route authenticated (confirmed), login page escaped (confirmed), origin validated (confirmed), audience and expiry checked (confirmed), RFC 9728 metadata endpoint present. No passthrough (non-applicable for codebase). Score band: 9-10.",
+    "docs": "Every tool has a clear docstring describing its purpose, parameter, and return value. Prompts are well-described and reference valid tool names. The annotations readOnlyHint=False for codebase tools is deliberate. Minor: the return description 'Result of the PowerShell function.' is generic but acceptable. Score band: 8-9.",
+    "fidelity": "Parameter types match the source: `n: int` for isprime/factorial, `s: str` for reversestring, `numbers: list[float]` for sumlist (source declared `double[]`). PowerShell function names match exactly. The form=None for the list parameter means array literal is generated via `_to_literal` which produces valid `@(...)` syntax. Score band: 9-10.",
+    "robustness": "Timeouts set (10s), `_check_arg_size` limits input to 10000 chars, no shell injection (subprocess list, no shell=True), PowerShell strings safely escaped with single-quote doubling, temp file cleaned up in finally block. The only minor gap: list items for `get_sum_list` bypass `_item_literal` type checking since form=None. No injection path, no crash on common inputs. Score band: 8-9."
   },
   "scores_par_critere": {
-    "structure": 9,
-    "coverage": 10,
-    "auth": 10,
-    "docs": 9,
-    "fidelity": 9,
-    "robustness": 9
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.0,
+    "fidelity": 9.0,
+    "robustness": 8.5
   },
-  "score_global": 9.3,
+  "score_global": 9.1,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 resource metadata, audience validation, token rotation, rate limiting, and SSRF-protected Client ID Metadata Document fetching.",
-    "All 4 source operations covered by working tools with clear, faithful documentation and correct parameter types.",
-    "Excellent security posture: token exclusively from Authorization header, all MCP routes authenticated, login page fully escaped, Origin validation, no shell=True, PowerShell string escaping via single-quote doubling.",
-    "_run_script helper factored out cleanly — no per-tool duplication of subprocess logic, with proper timeout, temp file cleanup, and interpreter availability check.",
-    "Input size bounded by _MAX_ARG_CHARS, configurable via environment variable; _resolve_program handles Windows PATHEXT correctly for shell-less subprocess execution."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, token rotation, and SSRF-protected CIMD fetching.",
+    "All 4 source operations correctly exposed with proper PowerShell function names and argument types.",
+    "Excellent security posture: token only from Authorization header, origin validated, login page fully escaped, no shell, PowerShell string literals correctly escaped with single-quote doubling including typographic variants.",
+    "Clean code structure with a single shared `_run_script` helper, `_to_literal`/`_quote_string` pipeline, and no per-tool logic duplication.",
+    "Robust operational features: `_check_arg_size` input bounding, 10s subprocess timeout, temp file cleanup in finally, MCP_READ_ONLY mode, per-call tool logging, Windows PATHEXT resolution."
   ],
   "ameliorations_prioritaires": [
-    "Remove the redundant 'import json as _res_json' alias (json is already imported at the top level) to avoid confusion.",
-    "Consider documenting in the tool docstrings that the PowerShell interpreter must be on PATH, mirroring the file-level comment, so LLM clients can surface this prerequisite to users.",
-    "For Get-SumList, consider passing the list form tuple (e.g. ('@(', ')', 'float', False)) to _arg_literal so item-level type checking is applied to each element, catching non-numeric inputs before they reach PowerShell."
+    "For `get_sum_list`, consider passing a typed form tuple (e.g. `('@(', ')', 'float', False)`) to `_arg_literal` instead of `None` so that non-numeric list items are caught early with a clear error message rather than passing through to PowerShell.",
+    "Tool return descriptions ('Result of the PowerShell function.') could be more specific, e.g. mentioning whether the result is a boolean, integer, or string depending on the function.",
+    "Consider adding a brief note in `get_sum_list`'s docstring that the numbers array should contain only numeric values, to guide LLM callers."
   ],
-  "verdict_beta": "High-quality generated server. All 4 operations are covered, the OAuth 2.0+PKCE implementation is complete and conformant with the MCP specification, and the PowerShell literal escaping, subprocess safety, and input bounding are all correct. The only findings are cosmetic (duplicate import alias) and minor (list items could benefit from typed formatting). Ready for production use with appropriate PowerShell availability.",
+  "verdict_beta": "High-quality generated MCP server. All 4 PowerShell utility functions are correctly exposed, the security implementation is thorough and passes all dynamic tests, and the code is well-structured with no critical bugs. Ready for production use with minor documentation polish.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -116,7 +116,7 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False is set on utils_test_isprime (check_is_prime) and utils_get_factorial (get_factorial), which are purely computational read-only functions. Per rule 22, for codebase servers readOnlyHint=False is deliberate and should not be reported. However utils_get_reversestring and utils_get_sumlist are also marked readOnlyHint=False for the same reason — all consistent with _SOURCE_KIND='codebase'. No bug.",
+      "description": "The `utils_test_isprime` and `utils_get_factorial` tools are annotated `readOnlyHint=False` even though they perform no side effects (pure mathematical computations). Per rule 22, for codebase servers, readOnlyHint=False is deliberate and must not be reported. No bug.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -126,26 +126,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 9.1,
     "scores_par_critere": {
-      "structure": 9,
-      "coverage": 10,
-      "auth": 10,
-      "docs": 9,
-      "fidelity": 9,
-      "robustness": 9
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.0,
+      "fidelity": 9.0,
+      "robustness": 8.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 56075,
-  "chars_evaluated": 56075,
+  "chars_total": 57594,
+  "chars_evaluated": 57594,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23924,
-    "output_tokens": 2233,
+    "input_tokens": 24380,
+    "output_tokens": 2133,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

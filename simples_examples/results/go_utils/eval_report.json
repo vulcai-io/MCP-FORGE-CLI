@@ -45,64 +45,49 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='json' uses json.dumps() for strings; _to_literal handles all Go types safely; _check_arg_size limits input to MCP_MAX_ARG_CHARS"
+      "preuve": "_quote_string with style='json' (json.dumps) used for Go string literals; _to_literal handles all types; _arg_literal + _item_literal validate list items"
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"go\", \"run\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True argument anywhere"
+      "preuve": "subprocess.run(_resolve_program([\"go\", \"run\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used"
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "tmp_path is a path from tempfile.NamedTemporaryFile; call_expr is embedded in the Go source as a literal, not passed as a CLI argument; _quote_string prevents breakout"
+      "preuve": "tmp_path is a system-generated tempfile name; user arguments are embedded as Go literals inside the source file, not passed as command-line arguments to go run"
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "The _to_literal function handles integers and floats with repr(), which is correct for most values, but for the 'int' parameter (n) of utils_isprime and utils_factorial, _arg_literal is called with form=None, which calls _to_literal. If the caller passes a Python bool (True/False), repr(True) = 'True' which is not a valid Go integer literal — it would be 'true' or 'false' in Go, not an integer. However, the bool branch is handled first in _to_literal, so bools become 'true'/'false' Go booleans, which would be a type mismatch for int parameters in Go. This is a minor fidelity issue since the Go compiler would reject the call with a type error (returned as a Go error message), not a crash.",
-      "ligne": null,
-      "severite": "mineur",
-      "critere": "fidelity",
-      "extrait_code": "    if isinstance(value, bool):\n        return \"true\" if value else \"false\"",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is very well structured: a single shared _run_script helper eliminates per-tool boilerplate, _to_literal and _arg_literal are factored for literal generation, _resolve_program handles cross-platform execution, and the warmup mechanism is centralized. Imports are clean (no duplicates beyond the intentional 'import json as _res_json' alias), and the OAuth/auth infrastructure is properly encapsulated in _build_http_app. This is solidly in the 9-10 band.",
-    "coverage": "All 4 callable operations from the source analysis are exposed by working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). The source facts confirm all 4 are present and correctly mapped. No operations are missing or redundant. Score: 9-10 band.",
-    "auth": "All security tests passed: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource and /mcp variant. WWW-Authenticate carries resource_metadata. No passthrough (codebase server). No hardcoded secrets. OAuth 2.0 + PKCE fully implemented. Score: 9-10 band.",
-    "docs": "Tool docstrings are clear, accurate and describe parameters and return values. Prompts are well-described. No destructive actions are present (codebase utility functions). Descriptions match the source operations faithfully. The only minor note is that the annotations follow the codebase convention (readOnlyHint=False for all, which is deliberate per rule 22). Score: 8-9 band.",
-    "fidelity": "Parameter types match the source: n as int for isprime/factorial, s as str for reversestring, numbers as list[float] for sumlist. The sumlist tool correctly uses the []float64{...} Go literal form. The _to_literal function handles Go types correctly. The only theoretical issue is that a boolean passed to an int parameter would produce a Go type error rather than a Python error, but this is a very edge case with no real impact on common calls. Score: 8-9 band.",
-    "robustness": "No shell is used. Literals are escaped via json.dumps for strings and repr for numbers. _check_arg_size bounds input at MCP_MAX_ARG_CHARS (default 10000). Timeouts are set (20s per call, 120s warmup). Go errors are caught and returned as error strings. The warmup mechanism prevents first-call timeouts. No injection path exists. Score: 9-10 band."
+    "structure": "The code is well-factored: a single _run_script() helper shared by all 4 tools, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent literal-escaping stack, _build_http_app() encapsulates all OAuth/HTTP logic, and warmup is handled by a single background thread. No competing mechanisms or duplicated logic.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: utils_isprime, utils_factorial, utils_reversestring, utils_sumlist. Coverage is 100% with no gaps.",
+    "auth": "All security tests pass: token only from Authorization header, every MCP route authenticated, login page escaped, origin validated, audience+expiry checked. RFC 9728 metadata at /.well-known/oauth-protected-resource/mcp, WWW-Authenticate carries resource_metadata, PKCE S256 enforced, no passthrough (non_applicable for codebase). Full OAuth 2.0 + PKCE implementation.",
+    "docs": "Each tool has a clear docstring describing purpose, usage context, parameter, and return value. Prompts are well-described. No destructive actions to flag. Minor: return descriptions are generic ('Result of the Go function') but accurate.",
+    "fidelity": "Parameter types match the source facts: n: int for isprime/factorial, s: str for reversestring, numbers: list[float] for sumlist (matching []float64). The list literal form ('[]float64{', '}', 'float', False) correctly targets Go's typed slice syntax. All Go function names (IsPrime, Factorial, ReverseString, SumList) match expected Go naming conventions.",
+    "robustness": "No shell, no option injection, string literals escaped with json.dumps (valid for Go), list items validated by _item_literal with type checking, _check_arg_size limits input to 10000 chars, timeout=20 on subprocess, temp files cleaned up in finally block. No injection paths found."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
-    "fidelity": 8.5,
+    "docs": 8.0,
+    "fidelity": 9.5,
     "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.3,
   "points_forts": [
-    "All 4 source operations are covered by correctly implemented tools with no gaps or redundancies.",
-    "Excellent security posture: OAuth 2.0 + PKCE, token only from Authorization header, origin validation, login page escaping, audience/expiry checks — all confirmed by dynamic tests.",
-    "Well-factored code: shared _run_script, _to_literal, _arg_literal helpers eliminate per-tool boilerplate.",
-    "Go toolchain warmup mechanism prevents first-call timeouts on cold machines.",
-    "RFC 9728 compliant: /.well-known/oauth-protected-resource endpoint present with correct WWW-Authenticate challenge including resource_metadata.",
-    "Input size bounded by _check_arg_size; no shell used; literal escaping via json.dumps prevents code injection.",
-    "Cross-platform Windows support via _resolve_program with PATHEXT resolution.",
-    "MCP_READ_ONLY mode properly removes non-read-only tools from the server registry (not just hints)."
+    "All 4 source operations are covered by working tools with correct parameter types and Go literal generation",
+    "Excellent security posture: all dynamic tests pass, full OAuth 2.0 + PKCE, RFC 9728 metadata, audience validation, Origin checking, login page escaping",
+    "Well-factored shared infrastructure: _run_script(), _to_literal/_quote_string/_arg_literal, warmup thread — no logic duplicated across tools",
+    "Robust Go literal escaping with json.dumps for strings and typed slice syntax ([]float64{...}) for the sumlist parameter",
+    "Comprehensive input validation: _check_arg_size bounds text inputs, _item_literal enforces numeric type for list elements, subprocess timeouts enforced"
   ],
   "ameliorations_prioritaires": [
-    "Consider adding explicit type validation (reject Python bool when int is expected) at the MCP layer to give clearer error messages instead of propagating a Go type error.",
-    "Tool descriptions could mention that these are Go functions executed in a subprocess, so callers understand the execution model and potential cold-start delays.",
-    "The two prompts only cover isprime and factorial; adding prompts for reversestring and sumlist would improve discoverability."
+    "Tool docstrings could give more specific return descriptions (e.g. 'Returns \"true\" or \"false\"' for IsPrime, 'Returns the factorial as an integer string' for Factorial) instead of the generic 'Result of the Go function'",
+    "Consider documenting in USAGE.md that MCP_MAX_ARG_CHARS can be tuned, and what the Go toolchain warm-up timeout means for first-call latency"
   ],
-  "verdict_beta": "High-quality MCP server generated by mcp-forge. All 4 operations are correctly exposed, the security implementation is comprehensive and passes all dynamic tests, the code is well-structured with proper factoring. Only very minor improvements are possible (prompt coverage, bool-to-int edge case messaging). Ready for production use with appropriate Go runtime configuration.",
+  "verdict_beta": "Excellent server. All 4 operations are covered, all security tests pass, the code is cleanly factored, and Go literal generation is correct and injection-safe. Minor improvements are limited to documentation specificity. Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -118,8 +103,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "Missing readOnlyHint=True annotation on utils_isprime: this tool only reads/computes (checks primality, no side effects). Per rule 22, for codebase tools, readOnlyHint=False is deliberate and should not be reported. Actually rule 22 explicitly says 'readOnlyHint=False on any codebase or CLI tool is therefore deliberate: never report it'. Not a bug.",
+      "field": "ameliorations_prioritaires",
+      "description": "MCP tool annotations use readOnlyHint=False for all tools (including purely computational ones like IsPrime and ReverseString); since _SOURCE_KIND is 'codebase' this is deliberate per rule 22, but adding readOnlyHint=True to the clearly read-only computational tools would improve client UX where the codebase rule does not strictly apply",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -129,13 +114,13 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.3,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
-      "fidelity": 8.5,
+      "docs": 8.0,
+      "fidelity": 9.5,
       "robustness": 9.5
     }
   },
@@ -143,12 +128,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58166,
-  "chars_evaluated": 58166,
+  "chars_total": 60131,
+  "chars_evaluated": 60131,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24581,
-    "output_tokens": 2231,
+    "input_tokens": 25136,
+    "output_tokens": 1692,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

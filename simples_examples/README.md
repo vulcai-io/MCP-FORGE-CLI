@@ -2,7 +2,7 @@
 
 This folder gathers, for every source type supported by mcp-forge, one
 complete generated MCP server: a single run per example, regenerated on
-2026-11-28 with CLI 0.4.7 from PyPI and the hosted API of that day, then
+2026-11-29 with CLI 0.4.8 from PyPI and the hosted API of that day, then
 scored by its evaluator. The scores are not comparable with the ones
 published before.
 
@@ -17,38 +17,38 @@ content.
 
 | Folder | Source | Score | Tools |
 |---|---|---|---|
-| [`petstore_api/`](results/petstore_api/) | OpenAPI — [Swagger Petstore v3](https://petstore3.swagger.io/api/v3/openapi.json) | 9.2/10 | 19 |
-| [`reference_geography_api/`](results/reference_geography_api/) | GraphQL — [countries.trevorblades.com](https://countries.trevorblades.com/graphql) | 9.3/10 | 6 |
-| [`wiki_python/`](results/wiki_python/) | Website — [Wikipedia, Python article](https://en.wikipedia.org/wiki/Python_(programming_language)) | 9.3/10 | 10 |
-| [`git_cli/`](results/git_cli/) | CLI — `git` | 8.4/10 | 21 |
+| [`petstore_api/`](results/petstore_api/) | OpenAPI — [Swagger Petstore v3](https://petstore3.swagger.io/api/v3/openapi.json) | 9.1/10 | 19 |
+| [`reference_geography_api/`](results/reference_geography_api/) | GraphQL — [countries.trevorblades.com](https://countries.trevorblades.com/graphql) | 9.2/10 | 6 |
+| [`wiki_python/`](results/wiki_python/) | Website — [Wikipedia, Python article](https://en.wikipedia.org/wiki/Python_(programming_language)) | 9.0/10 | 10 |
+| [`git_cli/`](results/git_cli/) | CLI — `git` | 8.3/10 | 21 |
 
 ## Codebases (source-code analysis, 23 languages)
 
 | Folder | Language | Score | Tools |
 |---|---|---|---|
 | [`bash_utils/`](results/bash_utils/) | Bash | 9.2/10 | 4 |
-| [`c_cpp_utils/`](results/c_cpp_utils/) | C/C++ | 8.9/10 | 4 |
-| [`cobol_utils/`](results/cobol_utils/) | COBOL | 9.0/10 | 3 |
-| [`csharp_utils/`](results/csharp_utils/) | C# | 9.2/10 | 4 |
-| [`dart_utils/`](results/dart_utils/) | Dart | 9.2/10 | 4 |
+| [`c_cpp_utils/`](results/c_cpp_utils/) | C/C++ | 9.2/10 | 4 |
+| [`cobol_utils/`](results/cobol_utils/) | COBOL | 9.3/10 | 3 |
+| [`csharp_utils/`](results/csharp_utils/) | C# | 9.1/10 | 4 |
+| [`dart_utils/`](results/dart_utils/) | Dart | 9.5/10 | 4 |
 | [`elixir_utils/`](results/elixir_utils/) | Elixir | 9.2/10 | 4 |
 | [`fortran_utils/`](results/fortran_utils/) | Fortran | 9.2/10 | 4 |
-| [`go_utils/`](results/go_utils/) | Go | 9.2/10 | 4 |
+| [`go_utils/`](results/go_utils/) | Go | 9.3/10 | 4 |
 | [`groovy_utils/`](results/groovy_utils/) | Groovy | 9.2/10 | 4 |
-| [`java_utils/`](results/java_utils/) | Java | 9.3/10 | 4 |
-| [`javascript_utils/`](results/javascript_utils/) | JavaScript | 9.3/10 | 4 |
-| [`julia_utils/`](results/julia_utils/) | Julia | 9.2/10 | 4 |
+| [`java_utils/`](results/java_utils/) | Java | 9.4/10 | 4 |
+| [`javascript_utils/`](results/javascript_utils/) | JavaScript | 8.9/10 | 4 |
+| [`julia_utils/`](results/julia_utils/) | Julia | 9.5/10 | 4 |
 | [`kotlin_utils/`](results/kotlin_utils/) | Kotlin | 9.2/10 | 4 |
 | [`lua_utils/`](results/lua_utils/) | Lua | 9.3/10 | 4 |
-| [`php_utils/`](results/php_utils/) | PHP | 9.2/10 | 4 |
-| [`powershell_utils/`](results/powershell_utils/) | PowerShell | 9.3/10 | 4 |
-| [`python_utils/`](results/python_utils/) | Python | 9.2/10 | 4 |
-| [`r_lang_utils/`](results/r_lang_utils/) | R | 9.0/10 | 4 |
-| [`ruby_utils/`](results/ruby_utils/) | Ruby | 9.3/10 | 4 |
-| [`rust_utils/`](results/rust_utils/) | Rust | 9.3/10 | 4 |
-| [`scala_utils/`](results/scala_utils/) | Scala | 9.4/10 | 4 |
-| [`swift_utils/`](results/swift_utils/) | Swift | 9.4/10 | 4 |
-| [`typescript_utils/`](results/typescript_utils/) | TypeScript | 9.2/10 | 4 |
+| [`php_utils/`](results/php_utils/) | PHP | 9.3/10 | 4 |
+| [`powershell_utils/`](results/powershell_utils/) | PowerShell | 9.1/10 | 4 |
+| [`python_utils/`](results/python_utils/) | Python | 9.1/10 | 4 |
+| [`r_lang_utils/`](results/r_lang_utils/) | R | 9.3/10 | 4 |
+| [`ruby_utils/`](results/ruby_utils/) | Ruby | 9.1/10 | 4 |
+| [`rust_utils/`](results/rust_utils/) | Rust | 9.1/10 | 4 |
+| [`scala_utils/`](results/scala_utils/) | Scala | 9.3/10 | 4 |
+| [`swift_utils/`](results/swift_utils/) | Swift | 9.3/10 | 4 |
+| [`typescript_utils/`](results/typescript_utils/) | TypeScript | 9.4/10 | 4 |
 
 Machine-readable detail (score, tool count, exact source, originating run
 file) : [`resume_results.json`](resume_results.json).

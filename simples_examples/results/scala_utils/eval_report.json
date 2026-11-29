@@ -45,61 +45,61 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='json' uses json.dumps() for strings; integers use repr(); lists use _item_literal with float/int kind checks. Scala string literals are JSON-safe (no interpolation with ${}). _check_arg_size enforces 10000-char limit."
+      "preuve": "_quote_string with style='json' (json.dumps) is used for strings via _to_literal. Numeric values use repr(). List items use _item_literal. No interpolation risk for Scala."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"scala-cli\", \"run\", tmp_path]), capture_output=True, text=True, timeout=20) — no shell=True, argument list used throughout."
+      "preuve": "subprocess.run([...], ...) called without shell=True in _run_script and _warm_up. Static analysis (bandit) reports no findings."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "tmp_path is a tempfile path, never user-controlled. User values are written into the Scala source as literals, not passed as command-line arguments to scala-cli."
+      "preuve": "Tool arguments are written as Scala literals inside the source code string, not passed as CLI arguments. The only CLI args to scala-cli are the temp file path, which is from tempfile.NamedTemporaryFile."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "Missing prompt for utils_reversestring: only 3 prompts are defined (_PROMPTS has index 0, 1, 2 for check_prime_number, compute_combinatorial_value, aggregate_list_sum), but there is no prompt for the reverseString function. This is a minor omission in docs coverage.",
+      "description": "The docstring for utils_isprime says 'Must be a positive integer greater than 1' but isPrime is typically defined for all integers; the constraint may not match the actual Scala implementation. This is a minor doc inaccuracy.",
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "_PROMPTS = [{'name': 'check_prime_number', ...}, {'name': 'compute_combinatorial_value', ...}, {'name': 'aggregate_list_sum', ...}]",
+      "extrait_code": "n: The integer to test for primality. Must be a positive integer greater than 1.",
       "origine": "generateur",
-      "verification": "not confirmed: no checkable code excerpt",
-      "cap_eligible": false
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured: a single shared _run_script helper eliminates per-tool boilerplate, _to_literal/_quote_string/_arg_literal/_item_literal form a coherent escaping stack, and the OAuth/auth infrastructure is factored into one _build_http_app function. No duplicate mechanisms or competing patterns are visible.",
-    "coverage": "All 4 source operations (isPrime, factorial, reverseString, sumList) are exposed as working tools, matching the 4 callable operations found by the generator. No exclusions are needed and none are unjustified.",
-    "auth": "Secrets come only from environment variables; the Bearer token is read exclusively from the Authorization header; every /mcp request is authenticated; token audience and expiry are checked (HS256, aud=MCP endpoint, RFC 8707); RFC 9728 metadata endpoint is present at /.well-known/oauth-protected-resource/mcp; login page is fully escaped; Origin is validated. All security checklist points pass.",
-    "docs": "Each tool has a clear docstring with Args and Returns sections. A prompt covers 3 of the 4 tools (reverseString has no prompt, minor gap). Destructive actions are not relevant for pure computational tools.",
-    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str for reverseString, numbers as list[float] for sumList (declared List[Double] in source). The list form ('List[Double](', ')', 'float', False) correctly generates Scala List[Double] literals. Integer parameters use repr() which is valid for Scala Int literals.",
-    "robustness": "No shell is used; tmp_path is not user-controlled so no option injection; string arguments are escaped with json.dumps (valid for Scala string literals, no interpolation risk); _check_arg_size bounds inputs to 10,000 chars; timeouts are set (20s tool, 120s warmup); _ListValueError is caught and returned as a user-friendly error. No injection paths identified."
+    "structure": "The code is well-factored: _run_script centralises all subprocess logic, _to_literal/_arg_literal/_item_literal form a clean escaping hierarchy, _quote_string handles multiple language styles, warmup is handled by a background thread. No competing mechanisms or duplicated logic per tool. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as 4 working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete with no unjustified exclusions. Scores in the 9-10 band.",
+    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header (confirmed by dynamic tests), all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked, RFC 9728 metadata endpoint present. No passthrough (non_applicable for codebase). All checklist points pass. Scores in the 9-10 band.",
+    "docs": "Every tool has a clear description, parameter descriptions and return notes. The constraint 'Must be a positive integer greater than 1' in utils_isprime may not reflect the actual Scala function signature. Two prompts are defined and reasonable. Minor inaccuracy in one parameter description; otherwise correct and useful.",
+    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str for reverseString, numbers as list[float] for sumList (matching List[Double]). List literal is correctly generated as List[Double](...) with float items. No type mismatches. Scores in the 9-10 band.",
+    "robustness": "Bounded inputs via _MAX_ARG_CHARS/_check_arg_size, 20s subprocess timeout with warmup handling, shell=False throughout, arguments written as Scala literals (no injection path), option injection not possible. Errors returned as strings. Warmup timeout hint provided. Scores in the 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
-    "docs": 8.5,
+    "docs": 8.0,
     "fidelity": 9.5,
     "robustness": 9.5
   },
-  "score_global": 9.4,
+  "score_global": 9.3,
   "points_forts": [
-    "All 4 source operations correctly exposed with proper type mappings (Int, String, List[Double])",
-    "Shared _run_script helper eliminates per-tool boilerplate — clean, maintainable structure",
-    "Comprehensive OAuth 2.0 + PKCE implementation with RFC 8707 audience validation, RFC 9728 metadata endpoint, and Origin validation",
-    "Scala literal escaping uses json.dumps (safe for Scala strings — no interpolation syntax conflict), with bounded input via _check_arg_size",
-    "Toolchain warm-up thread prevents timeout on first call; subprocess runs without shell, no option injection possible",
-    "MCP_READ_ONLY mode and per-call logging (OWASP MCP08) implemented correctly",
-    "Login page fully escaped against XSS; all dynamic security tests pass"
+    "Complete and correct coverage of all 4 source operations with well-typed MCP tools",
+    "Robust security: OAuth 2.0 + PKCE, token from header only, origin validation, login page escaping — all confirmed by dynamic tests",
+    "Clean code factoring: _run_script, _to_literal/_arg_literal hierarchy, _quote_string with multi-language support — no logic duplicated per tool",
+    "Scala literal generation is correct: strings via json.dumps, numbers via repr(), lists as List[Double](...) with float items",
+    "Scala toolchain warmup handled transparently via background thread with appropriate timeout and user hint",
+    "RFC 9728 metadata endpoint present, audience/expiry checking confirmed, full MCP spec conformance",
+    "Input size bounding via _MAX_ARG_CHARS, subprocess without shell, no option injection path"
   ],
   "ameliorations_prioritaires": [
-    "Add a prompt for utils_reversestring to match the coverage of the other three tools",
-    "Document in tool docstrings any known limitations (e.g. scala-cli required on PATH, first-call warmup latency) so LLM clients can surface them to users"
+    "Verify that the utils_isprime docstring constraint ('Must be a positive integer greater than 1') matches the actual Scala isPrime implementation, which may accept 0, 1, or negative numbers",
+    "The two prompts reference utils_sumlist with integer input but utils_sumlist accepts floats — the prompt description could clarify that decimal values are accepted"
   ],
-  "verdict_beta": "High-quality generated server. All 4 Scala utility functions are correctly exposed, the security infrastructure is complete and all dynamic tests pass, and the code is well-factored with no injection paths. The only minor gap is the missing prompt for reverseString. Ready for production use once scala-cli is installed on the target machine.",
+  "verdict_beta": "Excellent server. All 4 operations are correctly exposed, the security infrastructure is complete and confirmed by dynamic tests, and the code is well-factored. Only minor documentation inaccuracies were found. Ready for production use with scala-cli installed.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -116,12 +116,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False on all codebase tools is correct per rule 22, but the annotations title 'Check isprime', 'Compute factorial', 'Reverse string', 'Sum list' are present and consistent — no issue here. However, _item_literal for 'float' kind calls repr(float(value)) which produces Python float repr (e.g. '1.0'). This is valid Scala for Double literals, so no defect.",
+      "description": "readOnlyHint=False on codebase tools is correct per rule 22, but utils_isprime checks primality (purely computational, no side effect) while utils_factorial, utils_reversestring, utils_sumlist are also purely computational. All are correctly marked readOnlyHint=False since _SOURCE_KIND='codebase' and none start with a read verb — this is deliberate and not a bug.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     },
     {
       "field": "ameliorations_prioritaires",
-      "description": "Consider adding readOnlyHint=True to purely computational tools (isPrime, factorial, reverseString, sumList) so MCP clients that respect hints can skip confirmation — though rule 22 notes this is deliberate for codebase servers",
+      "description": "Consider adding readOnlyHint=True for purely computational codebase tools if the operator is willing to allow MCP_READ_ONLY mode to expose them (currently all are excluded under MCP_READ_ONLY=1 since none start with a read verb)",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -131,12 +131,12 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.4,
+    "score_global": 9.3,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
-      "docs": 8.5,
+      "docs": 8.0,
       "fidelity": 9.5,
       "robustness": 9.5
     }
@@ -145,12 +145,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58827,
-  "chars_evaluated": 58827,
+  "chars_total": 59495,
+  "chars_evaluated": 59495,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24692,
-    "output_tokens": 2045,
+    "input_tokens": 24934,
+    "output_tokens": 1953,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

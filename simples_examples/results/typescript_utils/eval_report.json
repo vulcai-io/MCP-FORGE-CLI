@@ -45,61 +45,53 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with style='json' uses json.dumps() for strings; _to_literal handles all types; _check_arg_size limits length. TypeScript string literals properly escaped."
+      "preuve": "_quote_string with style='json' uses json.dumps() for strings; _to_literal handles all types; _arg_literal/_item_literal validate list contents. TypeScript string literals use JSON encoding which is safe."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([...]), capture_output=True, text=True, timeout=30) — no shell=True argument anywhere"
+      "preuve": "subprocess.run(...) called without shell=True; _resolve_program resolves full path via shutil.which()"
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Tool arguments are written as TypeScript literals into the script body (not passed as command-line arguments). The only CLI args are fixed: ['npx', '--yes', '--package=tsx@4.23.15', '--package=esbuild@0.28.2', 'tsx', tmp_path]"
+      "preuve": "Tool arguments are injected as TypeScript literals inside console.log(...) in the driver source, not as command-line arguments to npx. The only argv items are fixed strings: ['npx', '--yes', '--package=tsx@4.23.15', '--package=esbuild@0.28.2', 'tsx', tmp_path]"
     }
   ],
-  "bugs_critiques": [
-    {
-      "description": "Missing MCP tool annotations `readOnlyHint` and `destructiveHint` are present, but no `openWorldHint` is set. This is a minor omission in annotation completeness. (Low impact, mineur at most.)",
-      "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "annotations=ToolAnnotations(title='Check isprime', readOnlyHint=False, destructiveHint=False)",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    }
-  ],
+  "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The code is well-structured with a single shared _run_script() helper factoring out all subprocess logic, _to_literal/_quote_string/_arg_literal helpers for type-safe literal generation, and clean separation between MCP tools, OAuth infrastructure, and runtime utilities. No logic duplication per tool. Score: 9.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Coverage is complete. Score: 10.",
-    "auth": "Full OAuth 2.0 + PKCE implementation with JWT audience/expiry validation, token from header only (confirmed dynamically), all MCP routes authenticated (confirmed dynamically), login page escaped (confirmed dynamically), Origin validation (confirmed dynamically), RFC 9728 metadata endpoint present, no token passthrough (N/A for codebase). No significant gaps found. Score: 10.",
-    "docs": "All four tools have clear, accurate docstrings describing purpose, parameter semantics, and return value. Prompts are well-described and reference valid tools. Minor: `openWorldHint` annotation not set, but `readOnlyHint` and `destructiveHint` are present. Score: 8.",
-    "fidelity": "Parameter types faithfully reflect the source: n as float (number), s as str (untyped in source → string), numbers as list[float] (number[]). The list form ('num' kind) correctly produces TypeScript numeric array literals. Source-declared types match declared Python types. Score: 9.",
-    "robustness": "Subprocess runs without shell, arguments are written as TypeScript literals using json.dumps (safe escaping), _check_arg_size bounds input, timeout=30 on all calls, warmup mechanism handles first-run latency, _ListValueError caught per tool. No injection paths identified. Score: 9."
+    "structure": "The server is well-structured with a single shared _run_script() helper factoring out all TypeScript execution logic, _to_literal/_arg_literal/_quote_string forming a coherent escaping subsystem, and a clean OAuth implementation. No competing mechanisms or logic duplication across tools. Score: 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist), with no exclusions or redundant tools. Coverage facts confirm 4 tools for 4 operations. Score: 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource and /.well-known/oauth-protected-resource/mcp with WWW-Authenticate carrying resource_metadata. No passthrough (non_applicable). Score: 9-10 band.",
+    "docs": "Each tool has a clear description, parameter descriptions, and return value documentation. The prompts are well-described. The only minor note is that readOnlyHint=False on purely computational codebase tools is correct per rules but could slightly mislead users — this is mandated by the generator rules, not a real defect. Score: 8-9 band.",
+    "fidelity": "Parameter types match the source facts: n as float (number in source), s as str (untyped in source, string is reasonable), numbers as list[float] (number[] in source). All parameters are required as declared. Array literal form correctly uses ('num', False). Score: 9-10 band.",
+    "robustness": "No shell execution, no option injection, strings escaped via json.dumps (TypeScript-safe), _check_arg_size bounds input at MCP_MAX_ARG_CHARS (default 10000), _item_literal validates list element types, timeouts of 30s on tool calls and 120s for warmup, warmup thread prevents first-call timeouts. Bandit found no issues. Score: 9-10 band."
   },
   "scores_par_critere": {
-    "structure": 9,
-    "coverage": 10,
-    "auth": 10,
-    "docs": 8,
-    "fidelity": 9,
-    "robustness": 9
+    "structure": 9.5,
+    "coverage": 10.0,
+    "auth": 9.5,
+    "docs": 8.5,
+    "fidelity": 9.5,
+    "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.4,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with JWT HS256, audience/expiry enforcement, single-use codes, refresh token rotation, and RFC 9728 metadata endpoint — fully conformant with MCP spec.",
-    "Shared _run_script() helper eliminates per-tool code duplication; _to_literal/_quote_string/_arg_literal provide type-safe, language-correct TypeScript literal generation with CWE-94 protection.",
-    "All 4 source operations exposed as working tools with accurate parameter types and clear docstrings.",
-    "Security hardened: no shell subprocess, argument injection impossible (literals written to source body, not CLI args), input size bounded by _check_arg_size, 30s timeout enforced.",
-    "Toolchain warm-up thread prevents first-call timeouts; MCP_READ_ONLY mode and per-call logging (OWASP MCP08) are implemented.",
-    "Dynamic tests confirm: token from header only, all MCP routes authenticated, login page XSS-escaped, Origin validation active, token audience and expiry checked."
+    "Complete and correct OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, single-use codes, and refresh token rotation",
+    "All security tests pass: token header-only, all MCP routes authenticated, login page XSS-escaped, origin validated, token audience and expiry checked",
+    "Shared _run_script() helper cleanly factors out all TypeScript execution logic, eliminating duplication across tools",
+    "Robust literal escaping pipeline (_to_literal, _quote_string with json style, _item_literal with type checking) prevents code injection via tool arguments",
+    "Background warmup thread with _wait_for_warmup() prevents first-call timeouts on cold machines",
+    "No-shell subprocess with full path resolution via _resolve_program() (including Windows PATHEXT handling) prevents shell injection",
+    "Input size bounding via _check_arg_size with configurable MCP_MAX_ARG_CHARS limit",
+    "MCP_READ_ONLY mode correctly removes non-read-only tools at startup for least-privilege deployments",
+    "Per-tool call logging (tool name, outcome, duration) without exposing arguments or secrets (OWASP MCP08)"
   ],
   "ameliorations_prioritaires": [
-    "Add openWorldHint to ToolAnnotations for completeness (minor, informational for MCP clients).",
-    "Consider documenting in tool descriptions that large inputs are bounded by MCP_MAX_ARG_CHARS (currently only enforced, not disclosed to callers).",
-    "The warmup background thread silently ignores npx errors beyond storing them in _warmup_state['error']; surfacing this more prominently at startup (e.g., logging to stderr) could help operators diagnose missing npx installations faster."
+    "Consider adding tool annotations with more descriptive titles that reflect the mathematical nature of each function for better LLM discoverability",
+    "The warmup hint message could be surfaced more prominently in tool error responses to help users diagnose first-run timeout issues"
   ],
-  "verdict_beta": "Excellent server. All 4 source operations are covered, the OAuth/PKCE infrastructure is fully conformant with the MCP spec, security tests pass on every critical point, and the code is clean and well-factored. Only minor documentation gaps (openWorldHint not set). Ready for production use with appropriate MCP_SERVER_TOKEN configuration.",
+  "verdict_beta": "Excellent server. All 4 operations are covered, security is comprehensive (OAuth 2.0+PKCE, RFC 9728, all dynamic tests pass), code is well-structured with shared helpers, and robustness against injection and input abuse is strong. The one filed bug (readOnlyHint=False on computational tools) is mandated by generator rules for codebase servers and is not a real defect. Ready for production use with the standard caveats about requiring npx on the PATH.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -116,7 +108,12 @@
   "choix_de_conception": [
     {
       "field": "bugs_critiques",
-      "description": "readOnlyHint=False is set on all four codebase tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). Per rule 22, codebase tools are never marked read-only since the server cannot see the side effects, so readOnlyHint=False is deliberate and correct. No bug here — this note is informational.",
+      "description": "MCP tool annotations set readOnlyHint=False for all four codebase tools, which is correct per rule 22 (codebase tools are never marked read-only). However, all four tools (isPrime, factorial, reverseString, sumList) are purely computational with no side effects, yet readOnlyHint=False is intentional for codebase servers per the rules. No bug here — this is a documentation note, not a defect.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    },
+    {
+      "field": "ameliorations_prioritaires",
+      "description": "The single minor annotation note (readOnlyHint=False on purely computational functions) is mandated by generator rules for codebase servers and cannot be changed without violating rule 22 — no actionable improvement needed here",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -126,26 +123,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.4,
     "scores_par_critere": {
-      "structure": 9,
-      "coverage": 10,
-      "auth": 10,
-      "docs": 8,
-      "fidelity": 9,
-      "robustness": 9
+      "structure": 9.5,
+      "coverage": 10.0,
+      "auth": 9.5,
+      "docs": 8.5,
+      "fidelity": 9.5,
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 58250,
-  "chars_evaluated": 58250,
+  "chars_total": 59181,
+  "chars_evaluated": 59181,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24570,
-    "output_tokens": 1965,
+    "input_tokens": 24846,
+    "output_tokens": 2021,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

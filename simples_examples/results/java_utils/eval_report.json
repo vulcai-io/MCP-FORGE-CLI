@@ -45,52 +45,49 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_java_escape() doubles backslashes, escapes quotes, newlines, control chars with octal escapes that are not unicode escapes; arrays use new type[]{...} syntax; _check_arg_size() bounds input."
+      "preuve": "`_java_escape()` handles backslashes, quotes, newlines, control characters. Used in `_java_literal()` for all string arguments passed to Java code."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"javac\", ...]), ...) and subprocess.run(_resolve_program([\"java\", ...]), ...) — no shell=True anywhere; _resolve_program resolves full path via shutil.which()"
+      "preuve": "All subprocess.run calls use `_resolve_program([\"javac\", ...])` and `_resolve_program([\"java\", ...])` with no `shell=True`. Bandit found no issues."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Arguments are passed as Java literals inside the driver source code, not as CLI arguments to javac/java. The argfile mechanism writes only fixed flags and paths, never user-supplied values."
+      "preuve": "Arguments are passed as Java literals inside the source code string, not as CLI arguments. The argfile mechanism writes only fixed flags. User values never appear as CLI arguments to javac/java."
     }
   ],
   "bugs_critiques": [],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a single compilation+run mechanism (_run_java_driver), clean helper factoring (_java_literal, _java_escape, _java_number, _java_object_type), shared infrastructure (warmup, rate limiting, auth middleware), and no competing mechanisms. All 4 tools follow the same pattern. Minor: `import threading` appears twice (top-level and after the warmup section), which is harmless.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). No operation is missing and no tool is a stub. Coverage is complete.",
-    "auth": "Full OAuth 2.0 + PKCE implementation: token read only from Authorization header (confirmed by tool fact), all MCP routes authenticated (confirmed), login page escaped (confirmed), origin validated (confirmed), token audience and expiry checked (confirmed), RFC 9728 metadata endpoint present. No passthrough applicable. Auth is excellent.",
-    "docs": "Every tool has a clear docstring describing purpose, parameters with descriptions, and return type (Java type as text). The server description is accurate. Prompts are well-described and reference existing tools. No destructive actions to flag.",
-    "fidelity": "Parameter types match the source: n as int for isPrime/factorial, s as str (String) for reverseString, numbers as list[float] (double[]) for sumList. Java literals are correctly generated (_java_literal with correct type tags). The source lists the String parameter type as 'untyped in the source' but the generated code uses String correctly.",
-    "robustness": "Java literals are properly escaped via _java_escape() with CWE-94 protections. No shell invocation. No option injection (user values go into Java source, not CLI args). Input bounded by _check_arg_size (10000 chars). The warmup runs 'java src' (single-file launch) which works on JDK 11+ but the class is named 'Main' in a file 'main.java' — minor portability concern on some JDK configurations but not a crash on JDK 11+. Timeouts are set. Overall robustness is high."
+    "structure": "The code is very well structured: a single compilation/run mechanism (_run_java_driver, _compile_target_cached), shared helpers (_java_literal, _java_escape, _java_number, _java_object_type), a single auth middleware, clean separation of warmup, rate limiting, and OAuth. No competing mechanisms, no logic duplicated per tool. Scores in the 9-10 band.",
+    "coverage": "All 4 callable operations from the source analysis are exposed as working tools (utils_isprime, utils_factorial, utils_reversestring, utils_sumlist). The generator also adds 3 prompts and spec resources. No operation is missing or redundant. Scores in the 9-10 band.",
+    "auth": "All security tests passed: token from header only, every MCP route authenticated, login page escaped, origin validated, audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource/mcp. No passthrough (non_applicable for codebase). No hardcoded secrets. Scores in the 9-10 band.",
+    "docs": "Each tool has a clear description, purpose sentence, typed Args, and Returns section explaining what Java type is returned. No destructive actions to flag. Prompts are well-described. Minor: tool descriptions are concise but sufficient. Scores in the 8-9 band.",
+    "fidelity": "All 4 tools correctly map source types: int->int for isPrime/factorial, String->str for reverseString, double[]->list[float] for sumList. Java literals are generated correctly via _java_literal with proper type suffixes (int, double[]). No type mismatches found. Scores in the 9-10 band.",
+    "robustness": "No shell usage, no option injection, Java literals properly escaped (CWE-94), argument size bounded by _check_arg_size/MCP_MAX_ARG_CHARS, explicit timeouts (30s run, 120s compile), temp directories cleaned up in finally blocks. The _JAVA_SOURCE_ENCODING sanitization (`re.sub(r\"[^\\w.-]\", \"\", ...)`) prevents injection into argfiles. Scores in the 9-10 band."
   },
   "scores_par_critere": {
-    "structure": 9.0,
+    "structure": 9.5,
     "coverage": 10.0,
-    "auth": 10.0,
-    "docs": 9.0,
+    "auth": 9.5,
+    "docs": 8.5,
     "fidelity": 9.5,
-    "robustness": 8.5
+    "robustness": 9.5
   },
-  "score_global": 9.3,
+  "score_global": 9.4,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience/expiry validation, origin validation, and login page XSS protection — all confirmed by dynamic tests.",
-    "All 4 callable Java operations are exposed as working tools with correct parameter types and Java literal generation.",
-    "Robust Java literal escaping (_java_escape) correctly handles backslashes, unicode escape sequences, control characters, and enforces argument size limits (CWE-94).",
-    "Subprocess calls never use shell=True; programs are resolved to full paths via _resolve_program/_argfile mechanism prevents CLI option injection.",
-    "Well-factored codebase: single _run_java_driver mechanism, shared warmup, rate limiting, and auth middleware with no competing patterns.",
-    "Persistent class cache (_class_cache_dir) avoids recompiling the project on every tool call, with proper staleness checking.",
-    "MCP tool annotations are present on every tool and consistent with codebase tool semantics (readOnlyHint=False as per rule 22)."
+    "Complete and correct coverage of all 4 source operations, each mapped to a working tool with accurate Java types and literal generation.",
+    "Robust Java literal escaping (_java_escape) correctly handles all CWE-94 cases including unicode escape sequences, control characters, and backslash doubling.",
+    "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, token audience/expiry checking, and origin validation — all confirmed by dynamic tests.",
+    "No shell usage anywhere: all subprocess calls use _resolve_program with argument lists and argfiles, eliminating shell injection risk.",
+    "Excellent infrastructure: warmup thread, compile cache, bounded argument sizes, explicit timeouts, and temp directory cleanup in finally blocks."
   ],
   "ameliorations_prioritaires": [
-    "The warmup uses 'java src' (single-file source-launch, JDK 11+) but the warmup class is named 'Main' in a file called 'main.java' — on some JDK 11+ configurations the class name must match the filename; consider using 'Main.java' or compiling with javac first.",
-    "Minor: 'import threading' appears twice in the file (at the top and again before the warmup section); deduplicate for cleanliness.",
-    "Consider adding a note in tool docstrings that methods requiring a live application runtime may return a Java exception message instead of a result (as documented in the server header comment but not in individual tool docs)."
+    "Tool docstrings could include example inputs and outputs to improve LLM usability (e.g., 'isPrime(7) returns true').",
+    "The _PROMPTS list does not include a prompt for utils_reversestring, leaving one of the four operations without a suggested prompt template."
   ],
-  "verdict_beta": "Excellent server. All 4 Java utility operations are correctly exposed with proper type mapping and safe literal generation. The OAuth 2.0 + PKCE security layer passes all dynamic tests. Only trivial cosmetic issues were found. Ready for production use with a JDK 11+ environment.",
+  "verdict_beta": "Excellent server. All 4 operations are correctly exposed, the Java literal escaping is thorough, the OAuth/PKCE infrastructure is fully conformant, and all dynamic security tests passed. The codebase is clean with no bugs detected. Ready for production use with appropriate JDK configuration.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -106,8 +103,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "readOnlyHint=False on codebase tools is correct per rule 22, so no bug there. The warmup process attempts to run 'java main.java' (not 'javac' + 'java'), which may not work as source-launch on all JDK versions (JDK 11+ supports single-file source launch, but the file is named 'main.java' with a class named 'Main' — this is acceptable). No critical bugs found.",
+      "field": "ameliorations_prioritaires",
+      "description": "Tool annotations use readOnlyHint=False for all tools (correct for codebase servers per rule 22), but adding readOnlyHint=True to utils_isprime, utils_factorial, utils_reversestring, and utils_sumlist could allow MCP_READ_ONLY mode to work — however this is a deliberate design choice for codebase servers.",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -117,26 +114,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 9.4,
     "scores_par_critere": {
-      "structure": 9.0,
+      "structure": 9.5,
       "coverage": 10.0,
-      "auth": 10.0,
-      "docs": 9.0,
+      "auth": 9.5,
+      "docs": 8.5,
       "fidelity": 9.5,
-      "robustness": 8.5
+      "robustness": 9.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 73923,
-  "chars_evaluated": 73923,
+  "chars_total": 75473,
+  "chars_evaluated": 75473,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 29359,
-    "output_tokens": 2062,
+    "input_tokens": 29793,
+    "output_tokens": 1739,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

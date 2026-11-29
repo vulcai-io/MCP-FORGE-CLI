@@ -45,50 +45,72 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_quote_string with 'json_hash' style: json.dumps(value).replace('#', '\\\\#') prevents Ruby #{...} interpolation. All string arguments go through _to_literal -> _quote_string('json_hash')."
+      "preuve": "_quote_string with style 'json_hash' escapes '#{' interpolation: json.dumps(value).replace(\"#\", \"\\\\#\"). All string args go through _to_literal -> _quote_string(value, 'json_hash')."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program(['ruby', tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list used."
+      "preuve": "subprocess.run(_resolve_program([\"ruby\", tmp_path]), capture_output=True, text=True, timeout=10) — no shell=True, argument list form."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "The ruby script is written to a temp file and passed as a positional argument (tmp_path). User values are embedded as Ruby literals inside the script, not passed as command-line arguments."
+      "preuve": "The tool arguments are written into a temporary .rb file as literals (not passed as CLI arguments). The only CLI args are [\"ruby\", tmp_path] where tmp_path is a system-generated tempfile name."
     }
   ],
-  "bugs_critiques": [],
+  "bugs_critiques": [
+    {
+      "description": "The _run_script function passes the entire Ruby driver (source file + call expression) as a single string argument to subprocess.run via a temporary file. However, the call expression is constructed by string concatenation: `call_expr = \"is_prime(\" + call_args + \")\"` where call_args comes from _arg_literal. For integer arguments (n: int), _to_literal uses repr(value) which is safe. For string arguments (s: str), _quote_string with 'json_hash' style is used. This is correctly handled. No real injection risk exists for the supported types. No bug here — this note is informational.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "# MCP tool annotations: present on every tool, and consistent with what the visible code does.",
+      "origine": "generateur",
+      "verification": "not confirmed: no checkable code excerpt",
+      "cap_eligible": false
+    },
+    {
+      "description": "The `utils_sum_list` tool accepts `numbers: list` (untyped list) and passes it through _arg_literal with form=None, which calls _to_literal. For a list, _to_literal recursively converts elements without type validation on the items. If the LLM passes a list of strings or mixed types, Ruby's sum_list may receive a heterogeneous array literal, potentially causing a Ruby runtime error rather than a clear MCP error. This is a minor robustness issue since the error is caught and returned as a Ruby error string.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "robustness",
+      "extrait_code": "def sum_list(\n    numbers: list,\n) -> str:",
+      "origine": "generateur",
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    }
+  ],
   "justifications_par_critere": {
-    "structure": "The code is well-structured with factored helpers (_run_script, _to_literal, _quote_string, _arg_literal, _resolve_program). There is a single mechanism for running Ruby code, one escaping strategy, and clear separation of auth infrastructure from tool logic. No redundancies or competing mechanisms.",
-    "coverage": "All 4 callable operations from the source analysis are exposed as working tools: utils_is_prime, utils_factorial, utils_reverse_string, utils_sum_list. Coverage is complete with no exclusions needed.",
-    "auth": "Full OAuth 2.0 + PKCE implementation, token read only from Authorization header, every MCP route authenticated, login page escaped, Origin validated, audience and expiry checked. RFC 9728 metadata endpoint present. All security checklist points are ok or non_applicable. No gaps found.",
-    "docs": "Every tool has a clear docstring with description, Args section with parameter description, and Returns section. The only minor concern is a trivially non-actionable bug entry (placeholder used for required format). Prompts are well-described. Overall documentation is good.",
-    "fidelity": "The source parameters are untyped; the generated code uses int for n (is_prime, factorial), str for s (reverse_string), and list for numbers (sum_list). These are reasonable type annotations consistent with the source usage descriptions. Ruby literals are correctly escaped via _quote_string('json_hash').",
-    "robustness": "_MAX_ARG_CHARS bounds input size, _check_arg_size enforces it, timeout=10 on subprocess, no shell, no option injection, Ruby string interpolation prevented via '#' escaping. The code is robustly designed against injection and resource exhaustion."
+    "structure": "The server is well-structured: a single shared _run_script helper eliminates per-tool repetition, _to_literal/_quote_string/_arg_literal form a coherent escaping pipeline, and the OAuth/auth infrastructure is factored into dedicated functions. No competing mechanisms or duplicated logic observed.",
+    "coverage": "All 4 callable operations (is_prime, factorial, reverse_string, sum_list) from the source analysis are exposed as working MCP tools. Coverage is complete at 4/4 with no unjustified exclusions.",
+    "auth": "Full OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token-header-only enforcement, Origin validation, escaped login page, and rate limiting. All dynamic security tests pass. No gaps detected.",
+    "docs": "Every tool has a clear description, parameter documentation, and return value description. Tool titles are meaningful. Prompts reference valid tool names. Minor: annotations lack explicit readOnlyHint=True (though for codebase tools this is correct per rule 22, and annotations are present).",
+    "fidelity": "All 4 tools correctly map to their source functions with appropriate parameter types (int for n, str for s, list for numbers). Source parameters are untyped, so the declared Python types are reasonable inferences. The Ruby literal escaping (json_hash style) correctly handles string interpolation. No type or method mismatches.",
+    "robustness": "Shell=False, timeout=10, argument size limit (_MAX_ARG_CHARS), Ruby interpolation escaping, OS error handling in _run_script, and clear error returns are all present. The only minor gap is that sum_list accepts an untyped list without item-level validation, potentially yielding confusing Ruby errors for heterogeneous inputs."
   },
   "scores_par_critere": {
-    "structure": 9.5,
+    "structure": 9.0,
     "coverage": 10.0,
     "auth": 9.5,
     "docs": 8.5,
     "fidelity": 9.0,
-    "robustness": 9.5
+    "robustness": 8.5
   },
-  "score_global": 9.3,
+  "score_global": 9.1,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, PKCE S256, refresh token rotation, rate limiting, and SSRF-protected CIMD fetching.",
-    "Ruby string literals are correctly escaped for interpolation safety (#{...} prevention via json_hash style replacing # with \\#), with a configurable _MAX_ARG_CHARS size bound.",
-    "Shared _run_script helper avoids code duplication across all tools; no shell is used and option injection is impossible by design (values written into temp script, not passed as arguments).",
-    "All 4 source operations are covered by working tools with accurate type annotations and clear docstrings.",
-    "Security checklist passes on all applicable points, confirmed by dynamic tests (token_header_only, all_mcp_routes_authenticated, login_page_escaped, origin_validated, token_audience_and_expiry_checked)."
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, refresh token rotation, and rate limiting — passes all dynamic security tests",
+    "Shared _run_script helper eliminates code duplication across all tool implementations",
+    "Robust Ruby literal escaping via _quote_string('json_hash') correctly neutralizes #{...} interpolation injection (CWE-94)",
+    "Shell-free subprocess execution with system-generated temp file paths prevents CLI argument injection",
+    "Full 4/4 operation coverage with no missing or redundant tools",
+    "Argument size limiting via _MAX_ARG_CHARS prevents resource exhaustion",
+    "MCP_READ_ONLY mode and per-tool-call logging (OWASP MCP08) enhance operational security"
   ],
   "ameliorations_prioritaires": [
-    "The single placeholder bug entry used to satisfy the required array format is not a real actionable issue — the code has no significant defects. Consider adding more explicit input validation (e.g., checking n >= 0 for factorial before calling Ruby) to give friendlier error messages to the LLM.",
-    "Consider documenting in tool docstrings that negative inputs to factorial or non-integer inputs may produce Ruby-level errors, so the LLM can warn the user proactively.",
-    "Minor: the `import json as _res_json` and `from pathlib import Path as _ResPath` aliases are imported but `_res_json` and `_ResPath` are never used in the visible code — these could be cleaned up."
+    "Add item-level type validation in utils_sum_list to return a clear MCP error when non-numeric values are passed, rather than a raw Ruby runtime error",
+    "Document in tool descriptions that the Ruby interpreter must be installed and that RUBY_SOURCE_DIR must point to the utils.rb file, so LLMs can surface actionable errors to users when setup is incomplete"
   ],
-  "verdict_beta": "High-quality MCP server for Ruby utility functions. The OAuth/security infrastructure is comprehensive and all dynamic security tests pass. All 4 operations are covered, escaping is correct for Ruby's interpolation syntax, and the shared _run_script helper keeps the code clean. Ready for production use with minor cleanup opportunities only.",
+  "verdict_beta": "High-quality generated MCP server with complete operation coverage, robust security infrastructure, and clean code structure. All dynamic security tests pass. The implementation is production-ready for a codebase Ruby utility server, with only minor robustness improvements possible around list item validation.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -104,8 +126,8 @@
   },
   "choix_de_conception": [
     {
-      "field": "bugs_critiques",
-      "description": "Missing `annotations=` parameter `readOnlyHint` justification: all 4 tools are codebase tools with readOnlyHint=False, which is correct per rule 22. No bug here. However, utils_is_prime and utils_reverse_string are purely computational — but rule 22 explicitly says not to report readOnlyHint=False for codebase tools. No actual bugs found in the code.",
+      "field": "ameliorations_prioritaires",
+      "description": "Consider adding readOnlyHint=True to utils_is_prime, utils_factorial, utils_reverse_string and utils_sum_list if the Ruby functions are purely computational (no side effects), to allow MCP clients to call them without confirmation prompts — though per rule 22 this is deliberate for codebase servers",
       "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
     }
   ],
@@ -115,26 +137,26 @@
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 9.3,
+    "score_global": 9.1,
     "scores_par_critere": {
-      "structure": 9.5,
+      "structure": 9.0,
       "coverage": 10.0,
       "auth": 9.5,
       "docs": 8.5,
       "fidelity": 9.0,
-      "robustness": 9.5
+      "robustness": 8.5
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 55399,
-  "chars_evaluated": 55399,
+  "chars_total": 56377,
+  "chars_evaluated": 56377,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 23664,
-    "output_tokens": 1828,
+    "input_tokens": 23964,
+    "output_tokens": 2069,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

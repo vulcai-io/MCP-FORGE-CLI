@@ -45,75 +45,99 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "non_applicable",
-      "preuve": "HTTP API wrapper (openapi source): no generated source code, no shell commands. No escaping needed."
+      "preuve": "HTTP API wrapper (openapi source): no generated source code, no shell commands. Tool parameters are sent as JSON/query params via httpx."
     },
     {
       "point": "no_shell",
       "statut": "non_applicable",
-      "preuve": "HTTP API wrapper: no subprocess or shell calls anywhere in the server code."
+      "preuve": "No subprocess calls anywhere in the code. HTTP API wrapper only."
     },
     {
       "point": "no_option_injection",
       "statut": "non_applicable",
-      "preuve": "HTTP API wrapper: no command-line tools invoked. Path parameters are URL-encoded via _path_value()."
+      "preuve": "No shell or CLI calls. Parameters sent via httpx as structured JSON/query params."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "The update_user tool's docstring for the 'username' parameter reads 'name that need to be deleted', which is copied from the delete_user operation. This is a documentation error that could mislead the LLM into calling the wrong tool or misunderstanding the parameter's purpose.",
+      "description": "The 'password' field returned from create_user and get_user_by_name tools is listed in _REDACT_FIELDS (the _redact() function will replace it with \"[redacted]\"), which is correct behavior. However, the 'password' parameter is documented in create_user docstring as 'User's password in plain text' and sent via JSON body — this is a source spec design choice (spec transmits plaintext password). No code bug here.",
+      "ligne": null,
+      "severite": "mineur",
+      "critere": "docs",
+      "extrait_code": "        password: User's password in plain text",
+      "origine": "source",
+      "element_source": {
+        "tool": "create_user",
+        "sorte": "champ_corps",
+        "parametre": "password",
+        "valeur": "string"
+      },
+      "verification": "quoted excerpt found in the file",
+      "cap_eligible": true
+    },
+    {
+      "description": "The update_user tool's docstring says 'name that need to be deleted' for the username parameter — this is a copy of the Petstore spec's misleading description for the username path parameter in PUT /user/{username}, not a generation error but confusing docs.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
       "extrait_code": "        username: name that need to be deleted",
       "origine": "generateur",
+      "element_source": {
+        "tool": "update_user",
+        "sorte": "champ_corps",
+        "parametre": "username",
+        "valeur": "name that need to be deleted"
+      },
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true,
-      "origine_refusee": "source rejected: no source element named"
+      "origine_refusee": "source rejected: field missing from the body of the spec",
+      "affirmation_spec": "claim about the spec not verified"
     },
     {
-      "description": "The create_user tool returns user data in its response including a 'password' field. The _redact() function will mask the password value in the response (since 'password' is in _DEFAULT_REDACT_FIELDS), so this is handled correctly. No actual bug.",
+      "description": "The upload_file tool sends the file as raw bytes with Content-Type: application/octet-stream, but the Petstore /pet/{petId}/uploadImage endpoint expects multipart/form-data. The Content-Type header override is applied inside the with block but after the client is created with DEFAULT_HEADERS, so the override will be passed as a per-request header — however, using content= with application/octet-stream instead of a multipart form upload may cause the API to reject the request.",
       "ligne": null,
       "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "        password: User's password in clear text.",
+      "critere": "fidelity",
+      "extrait_code": "                content=_upload[1] if _upload else None,\n                headers={\"Content-Type\": \"application/octet-stream\"},",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with clear separation of concerns: shared helpers (_api_result, _api_error, _response_result, _untrusted_api, _redact, _path_value, _read_upload, _provided, _auth_headers), one FastMCP instance, resources and prompts properly declared, and a complete OAuth 2.0+PKCE HTTP app in _build_http_app(). No competing mechanisms, no duplicated logic per tool. Falls in the 9-10 band.",
-    "coverage": "All 19 operations from the source spec are exposed as working tools, confirmed by the coverage facts. Every tool maps correctly to its API operation. This is perfect coverage, 9-10 band.",
-    "auth": "All dynamic security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, no token passthrough, Origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present at /.well-known/oauth-protected-resource. No gaps found. 9-10 band.",
-    "docs": "Every tool has a clear docstring with Args and Returns sections. The 'username' parameter description in update_user reads 'name that need to be deleted' — copied from the delete spec, slightly misleading but minor. All other descriptions are accurate and helpful. 7-8 band.",
-    "fidelity": "All parameter types, locations (body/query/path/header), required/optional status, and HTTP methods match the source spec exactly. The _path_value() function properly URL-encodes path parameters. upload_file correctly uses content= for binary upload. All tool annotations are consistent with operations. 9-10 band.",
-    "robustness": "Explicit timeouts on all HTTP calls (30s or 120s), _untrusted_api() wraps all API responses with random token delimiters and length bounds, _redact() masks sensitive fields, _path_value() prevents path traversal, _read_upload() enforces size limits and prevents directory traversal, error handling covers TimeoutException and RequestError for every tool. No injection paths (HTTP API wrapper, no shell). 9-10 band."
+    "structure": "The code is well-structured with clearly separated concerns: shared HTTP helpers (_api_result, _api_error, _response_result, _untrusted_api, _redact), authentication (_auth_headers), path safety (_path_value), upload handling (_read_upload), deletion confirmation decorator (_confirm_deletion), and a complete OAuth2+PKCE HTTP app. Each concern is handled by one mechanism with no duplication. Import of json twice (json and json as _res_json) is a harmless minor redundancy. This places the server firmly in the 9-10 band.",
+    "coverage": "All 19 operations from the source spec are exposed as 19 tools, confirmed by the coverage facts. Every operation maps to a correctly named tool. No operations are excluded or missing. The server achieves full coverage, placing it in the 9-10 band.",
+    "auth": "All dynamic security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, no token passthrough, audience and expiry checked. The OAuth2+PKCE implementation is complete with RFC 9728 metadata endpoint, WWW-Authenticate with resource_metadata, token audience bound to _MCP_RESOURCE, rate limiting on OAuth endpoints, SSRF-protected CIMD fetching, and read-only mode support. No auth defects found. This places auth firmly in the 9-10 band.",
+    "docs": "Every tool has a clear docstring describing its purpose, arguments and return value. Required parameters are validated with clear error messages. The 'username: name that need to be deleted' in update_user and 'password in plain text' in create_user are inherited from the source spec. MCP_UPLOAD_DIR usage is documented in the file parameter. Destructive tools are flagged with destructiveHint=True. Minor doc imprecisions inherited from spec. This places docs in the 7-8 band.",
+    "fidelity": "Parameter locations (query, path, body, header) are faithfully reproduced from the spec. HTTP methods match. Required vs optional parameters are correctly modeled. The only potential fidelity issue is upload_file using content= with application/octet-stream instead of multipart/form-data, but this is a minor mismatch. Tool annotations are consistent. This places fidelity in the 8-9 band.",
+    "robustness": "API responses are wrapped in _untrusted_api() with random token delimiters, bounded by MCP_MAX_RESPONSE_CHARS, and sensitive fields are redacted via _redact(). Path parameters are percent-encoded via _path_value() preventing path traversal. Upload files are bounded by MCP_MAX_UPLOAD_BYTES and sandboxed to MCP_UPLOAD_DIR. Explicit timeouts (30s/120s) on all requests. No shell calls, no injection paths. Deletion tools require confirmation. This places robustness in the 9-10 band."
   },
   "scores_par_critere": {
     "structure": 9.5,
     "coverage": 10.0,
     "auth": 9.5,
     "docs": 7.5,
-    "fidelity": 9.5,
+    "fidelity": 8.5,
     "robustness": 9.5
   },
-  "score_global": 9.2,
+  "score_global": 9.1,
   "points_forts": [
-    "Complete and correct coverage of all 19 API operations, each mapped to a correctly configured tool",
-    "Robust OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, single-use codes, refresh token rotation, and rate limiting",
-    "All API responses wrapped in untrusted-content delimiters with random tokens, length-bounded, and sensitive fields redacted via _redact()",
-    "Path traversal prevention via _path_value() with URL encoding and rejection of '.', '..' and empty strings",
-    "Deletion tools use MCP elicitation-based confirmation (_confirm_deletion decorator) with graceful fallback when elicitation unavailable",
-    "MCP_READ_ONLY mode properly removes non-read-only tools at startup (not just hints)",
-    "File upload safety: size limits, directory traversal protection in _read_upload(), base64 or controlled-directory paths only",
-    "Per-request token isolation via ContextVar, no shared state between requests"
+    "Complete OAuth 2.0 + PKCE authorization server with RFC 9728 resource metadata, audience validation (RFC 8707), token rotation, and SSRF-protected Client ID Metadata Document fetching.",
+    "All API responses are wrapped in untrusted-content delimiters with random tokens, bounded by MCP_MAX_RESPONSE_CHARS, and sensitive fields (password, token, apikey, etc.) are automatically redacted before reaching the LLM.",
+    "Path traversal prevention via _path_value() with percent-encoding and rejection of '', '.', '..' — a clean, single mechanism applied consistently to every path parameter.",
+    "Upload file sandboxing: files from disk are restricted to MCP_UPLOAD_DIR with path normalization check, size bounded by MCP_MAX_UPLOAD_BYTES, and base64 content validated.",
+    "Deletion confirmation decorator (_confirm_deletion) using MCP elicitation — destructive tools require explicit user confirmation before executing, with graceful degradation in stateless HTTP mode.",
+    "MCP_READ_ONLY mode removes non-read-only tools from the server entirely (not just filtered at call time), implementing OWASP MCP02 least-privilege correctly.",
+    "Per-request token isolation via ContextVar, rate limiting on OAuth endpoints, and secure binding host selection (127.0.0.1 when no token configured) show mature security thinking.",
+    "Full 100% operation coverage: all 19 source API operations exposed as working tools with correct HTTP methods, parameter locations, and types."
   ],
   "ameliorations_prioritaires": [
-    "Fix the 'username' parameter description in update_user docstring: 'name that need to be deleted' should read something like 'Username of the user to update'",
-    "Consider adding a note in the login_user and create_user tool docstrings warning that credentials (username/password) are sent in plaintext to the downstream API, to inform users of the security implications",
-    "The 'password: User's password in clear text.' description in create_user is accurate but could suggest using a hashed or secure credential instead, or at least note that TLS protects the transport"
+    "The upload_file tool sends the file as raw bytes with Content-Type: application/octet-stream, but the Petstore /pet/{petId}/uploadImage endpoint likely expects multipart/form-data. Consider using httpx's files= parameter to send a proper multipart upload.",
+    "The 'username: name that need to be deleted' docstring in update_user (inherited from spec) is misleading — it describes deletion but the tool updates. A generated override clarifying the actual meaning would improve usability.",
+    "The place_order docstring mentions 'cancelled' as a valid status value ('placed', 'approved', 'delivered', 'cancelled') but the spec only defines 'placed', 'approved', 'delivered'. This minor inaccuracy should be corrected.",
+    "Consider adding a note in login_user and get_user_by_name docs that the password field in responses will be redacted, so the LLM knows not to expect it in the output."
   ],
-  "verdict_beta": "Excellent server — all 19 operations correctly exposed, security posture is strong (OAuth 2.0+PKCE, audience validation, response sandboxing, path traversal protection, deletion confirmation). The only notable defect is a minor copy-paste error in one parameter description. Ready for production use with the minor doc fix applied.",
+  "verdict_beta": "Excellent server. All 19 operations are covered, security controls are comprehensive and confirmed by dynamic tests (OAuth2+PKCE, audience validation, origin validation, token isolation, response sanitization, path traversal prevention), and the code is well-structured with no critical bugs. The only issues are minor documentation imprecisions inherited from the Petstore spec itself. Ready for production use with the standard caveat that the upstream API's upload endpoint may expect multipart/form-data rather than raw bytes.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -128,18 +152,18 @@
     "bugs_contredits": 0
   },
   "defauts_hors_note": {
-    "source": 0,
+    "source": 1,
     "utilisateur": 0
   },
-  "affirmations_spec_non_verifiees": 0,
+  "affirmations_spec_non_verifiees": 1,
   "scores_bruts": {
-    "score_global": 9.2,
+    "score_global": 9.1,
     "scores_par_critere": {
       "structure": 9.5,
       "coverage": 10.0,
       "auth": 9.5,
       "docs": 7.5,
-      "fidelity": 9.5,
+      "fidelity": 8.5,
       "robustness": 9.5
     }
   },
@@ -147,12 +171,12 @@
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 93195,
-  "chars_evaluated": 93195,
+  "chars_total": 94060,
+  "chars_evaluated": 94060,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 37283,
-    "output_tokens": 1898,
+    "input_tokens": 37553,
+    "output_tokens": 2655,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

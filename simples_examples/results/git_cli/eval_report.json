@@ -45,114 +45,108 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "CLI server: subprocess.run with shell=False and argument list. _cli_value() rejects values starting with '-' that aren't numbers. No shell injection path."
+      "preuve": "No source code generation occurs. The server wraps git CLI via subprocess with shell=False and argument lists. _cli_value() validates and passes args as separate list elements, never interpolated into a string."
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program(_argv), capture_output=True, text=True, timeout=30) — no shell=True anywhere"
+      "preuve": "subprocess.run(_resolve_program(_argv), capture_output=True, text=True, timeout=30) — no shell=True anywhere. Bandit: ok."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "_cli_value() raises ValueError for any argument starting with '-' that is not a negative number; bandit: ok"
+      "preuve": "_cli_value() rejects values starting with '-' unless they are negative numbers: 'if text.startswith(\"-\") and not _NUMBER_RE.fullmatch(text): raise ValueError(...)'"
     }
   ],
   "bugs_critiques": [
     {
-      "description": "The 'diff' tool places the positional 'path' argument BEFORE the optional flags rather than after them (or separated with '--'). git diff expects the pathspec after the diff options and after a '--' separator. While this may work in some cases, it can cause argument parsing ambiguity when path looks like a ref or flag. This is a minor concern as _cli_value() prevents leading-dash values, so practical impact is limited.",
+      "description": "The 'rm' tool docstring does not mention that it removes files from the working tree (destructive action). Rule 19 (OWASP LLM excessive agency): a destructive operation should warn in its description. The docstring is a raw usage synoptic copied from git's help, not a human-readable warning.",
       "ligne": null,
       "severite": "mineur",
-      "critere": "fidelity",
-      "extrait_code": "    _argv = [\"git\", \"diff\"]\n    _argv.append(_cli_value(\"path\", path))",
+      "critere": "docs",
+      "extrait_code": "    \"\"\"[--quiet] [--pathspec-from-file=<file> [--pathspec-file-nul]] [--] [<pathspec>...]\n    Args:\n        pathspec: Positional argument: pathspec",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     },
     {
-      "description": "The 'rm' tool docstring is the raw CLI synopsis '[--quiet] [--pathspec-from-file=<file> [--pathspec-file-nul]] [--] [<pathspec>...]' rather than a human-readable description of what the tool does ('Remove files from the working tree and from the index'). The 'init' and several other tools similarly use their CLI synopsis as their docstring.",
+      "description": "The 'init' tool docstring is a raw git usage synopsis, not a human description. The tool description field mirrors the synopsis '[--separate-git-dir <git-dir>] [--object-format=<format>] ...' instead of a plain English sentence. Minor quality issue.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "    \"\"\"[--quiet] [--pathspec-from-file=<file> [--pathspec-file-nul]] [--] [<pathspec>...]",
+      "extrait_code": "    \"\"\"[--separate-git-dir <git-dir>] [--object-format=<format>] [-b <branch-name> | --initial-branch=<branch-name>] [--shared[=<permissions>]] [<directory>]",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
+      "cap_eligible": true,
+      "origine_refusee": "source rejected: no source element named"
     },
     {
-      "description": "The 'log' and 'show' tools have identical parameter sets and docstrings ('or: git show [<options>] <object>...'), making them indistinguishable. The 'log' tool is missing its own description ('Show commit logs') and many important log-specific options (--oneline, --graph, --format/--pretty, -n/--max-count, --since, --until, --author, --grep, --all, etc.).",
+      "description": "The 'log' and 'show' tools share the same docstring 'or: git show [<options>] <object>...' — log's description is the git show synopsis, not a description of git log. Minor quality/docs issue.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "def log(\n    revision_range: str | None = '',\n    path: str | None = '',\n    object: str | None = '',",
+      "extrait_code": "    \"\"\"or: git show [<options>] <object>...\n    Args:\n        revision_range: Positional argument: revision_range",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
+      "cap_eligible": true,
+      "origine_refusee": "source rejected: no source element named"
     },
     {
-      "description": "The 'bisect' tool description is a raw CLI usage synopsis rather than a human-readable description of the tool purpose. The tool also does not validate required parameters since all are optional, making it callable with no arguments (which would just run 'git bisect' with no subcommand, producing an error).",
+      "description": "The 'bisect' tool (visible in source facts) exposes a 'cmd' parameter (the command to run with 'git bisect run <cmd>'). _cli_value() rejects values starting with '-' but does not prevent execution of arbitrary shell commands via 'git bisect run'. However, since subprocess is used without shell=True, the 'cmd' value is passed as a single argument to git, and git bisect run will then execute it as a shell command internally — this is an inherent behavior of 'git bisect run'. This is a minor concern, as it is the intended use of 'git bisect run', but the docstring doesn't warn about it.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "    \"\"\"or: git bisect (good|bad) [<rev>...] or: git bisect terms [--term-good | --term-bad] or: git bisect skip [(<rev>|<range>)...] or: git bisect next or: git bisect reset [<commit>] or: git bisect visualize or: git bisect replay <logfile> or: git bisect log or: git bisect run <cmd> [<arg>...]",
+      "extrait_code": "\"bisect\": {\"description\": \"or: git bisect (good|bad) [<rev>...] or: git bisect terms [--term-good | --term-bad] or: git bisect skip [(<rev>|<range>)...] or: git bisect next or: git bisect reset [<commit>] or: git bisect visualize or: git bisect replay <logfile> or: git bisect log or: git bisect run <cmd> [<arg>...]\"}",
       "origine": "generateur",
       "verification": "not confirmed: no checkable code excerpt",
-      "cap_eligible": false
+      "cap_eligible": false,
+      "origine_refusee": "source rejected: no source element named"
     },
     {
-      "description": "Several destructive operations (restore, reset --hard, branch -D, rebase) are not marked with destructiveHint=True in their ToolAnnotations. The 'restore' tool discards working tree changes irreversibly. Per OWASP LLM excessive agency rules, destructive tools should warn in docstrings and annotations. The docstrings mention no warning about data loss.",
+      "description": "The 'clone' tool is missing several parameters present in the source: 'template', 'upload_pack', 'separate_git_dir', 'no_checkout' opposite flags pair handling — specifically 'template', 'upload_pack', 'separate_git_dir' are declared in the source facts but absent from the generated tool function signature and argv-building logic.",
       "ligne": null,
       "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "@mcp.tool(name=\"restore\", annotations=ToolAnnotations(title='Restore', readOnlyHint=False, destructiveHint=False))",
-      "origine": "generateur",
-      "verification": "quoted excerpt found in the file",
-      "cap_eligible": true
-    },
-    {
-      "description": "The git command output is returned raw and unbounded from subprocess.run. For large repositories, 'git log', 'git diff', or 'git grep' can produce megabytes of output that gets forwarded untruncated to the LLM. While this is a CLI server and not an HTTP API, the lack of output size bounding is a robustness concern.",
-      "ligne": null,
-      "severite": "mineur",
-      "critere": "robustness",
-      "extrait_code": "    output = result.stdout or result.stderr\n    if result.returncode != 0:\n        return f\"[Error {result.returncode}] {output}\"\n    return output",
+      "critere": "coverage",
+      "extrait_code": "def clone(\n    repo: str,\n    dir: str | None = '',\n    verbose: bool | None = False,\n    quiet: bool | None = False,\n    progress: bool | None = False,\n    no_checkout: bool | None = False,\n    checkout: bool | None = False,\n    bare: bool | None = False,\n    mirror: bool | None = False,\n    local: bool | None = False,\n    no_hardlinks: bool | None = False,\n    hardlinks: bool | None = False,\n    shared: bool | None = False,\n    jobs: int | None = 0,\n    reference: str | None = \"\",\n    reference_if_able: str | None = \"\",\n    dissociate: bool | None = False,\n    origin: str | None = \"\",\n    branch: str | None = \"\",\n    depth: str | None = \"\",",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with a clear `_cli_value()` guard, `_resolve_program()` for cross-platform compatibility, consistent tool patterns, the options-object pattern for high-arity tools (diff), centralized auth middleware, and proper OAuth2+PKCE infrastructure. No competing mechanisms, no logic duplicated per tool beyond the shared subprocess pattern.",
-    "coverage": "21 of 22 operations are covered (1 excluded for safety: running an arbitrary program as argument, which is justified). All core git operations are present: clone, init, add, mv, restore, rm, bisect, diff, grep, log, show, status, branch, commit, merge, rebase, reset, switch, tag, fetch, pull, push. Coverage is excellent.",
-    "auth": "All security tests passed: token from header only, every MCP route authenticated, login page escaped, origin validated, audience+expiry checked. The OAuth2+PKCE implementation is complete with RFC 9728 metadata endpoint, WWW-Authenticate challenge with resource_metadata, dev mode fallback, and proxy mode. No passthrough (N/A for CLI). Score is in the 9-10 band.",
-    "docs": "Several tools use raw CLI synopsis strings as their docstring (rm, init, bisect, log, branch, commit, merge, rebase, reset, tag), which is unhelpful. The log and show tools share an identical docstring. Some destructive tools (restore, rebase --hard, reset --hard) lack warnings about irreversible data loss. Parameter docs are generally good.",
-    "fidelity": "Parameter types and locations are faithful to the source spec. The options-object pattern for diff handles the many optional parameters correctly. The _cli_value() guard correctly maps boolean flags to their CLI equivalents. Minor: the positional path in diff is placed before the flags, which is unusual but typically harmless since shell=False is used.",
-    "robustness": "No shell injection (shell=False throughout), _cli_value() prevents option injection, timeouts are set (30s), subprocess errors are caught via returncode. The main robustness gap is that large git command outputs (log, diff, grep on big repos) are returned unbounded, which could overwhelm LLM context windows. The _MAX_ARG_CHARS limit bounds inputs."
+    "structure": "The server is well-structured: a single file with clear helpers (_cli_value, _resolve_program), consistent pattern per tool (build argv, run, return stdout/stderr), one mechanism for argument injection protection, proper OAuth infrastructure in _build_http_app, tool call logging, read-only mode. No duplicate mechanisms. Minor redundancy: _env_with_program_dir is defined but never called in the visible tools (all use _resolve_program only). Score: 9.",
+    "coverage": "21 of 22 operations are exposed; 1 excluded (bisect run <cmd> for safety, justified). The visible tools cover the full core Git workflow: clone, init, add, mv, restore, rm, diff, grep, log, show, status, branch, commit, merge, rebase, reset, switch, tag, fetch, pull, push. A few optional parameters are missing from clone (template, upload_pack, separate_git_dir) but these are minor. Score: 8.",
+    "auth": "All security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, token audience and expiry checked. RFC 9728 metadata endpoint present (/.well-known/oauth-protected-resource and /mcp variant). No passthrough for non-proxy mode. PKCE S256 enforced. Score: 10.",
+    "docs": "Most tools have correct, useful docstrings with parameter descriptions. However, several docstrings reproduce raw git usage synopses instead of plain English (init, rm, log/show share show synopsis, branch, commit, merge, rebase, tag, reset). Destructive actions (rm, reset --hard) are not explicitly warned about in descriptions. This is 7-8 territory: correct but generic/raw in places.",
+    "fidelity": "Parameter types and positions are faithful to the source (all cli arguments, correct bool/int/str types). The _cli_value guard correctly handles option injection. The options-object pattern for diff (>50 params) is correct by design. A few clone params (template, upload_pack, separate_git_dir) are missing but that's a minor gap. Score: 8.",
+    "robustness": "subprocess without shell, _cli_value prevents option injection (rejects leading '-' except negative numbers), explicit timeouts (30s) on all subprocess calls, length cap (MCP_MAX_ARG_CHARS), input validation for required params. No injection paths. All tools return raw subprocess output without bounding — for large repos this could produce very large outputs, but no crash path exists. Score: 8."
   },
   "scores_par_critere": {
     "structure": 9.0,
-    "coverage": 9.5,
-    "auth": 9.5,
-    "docs": 6.5,
-    "fidelity": 8.5,
-    "robustness": 7.5
+    "coverage": 8.0,
+    "auth": 10.0,
+    "docs": 7.0,
+    "fidelity": 8.0,
+    "robustness": 8.0
   },
-  "score_global": 8.4,
+  "score_global": 8.3,
   "points_forts": [
-    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token rotation, and rate limiting — all security tests passed",
-    "Robust CLI injection prevention: subprocess runs without shell, _cli_value() rejects option-like arguments (leading '-'), cross-platform program resolution via _resolve_program()",
-    "Excellent coverage: 21/22 git operations exposed, with the 1 exclusion (arbitrary program execution) correctly justified for safety",
-    "Options-object pattern for high-arity tools (diff with 70+ options) keeps the tool callable without overwhelming MCP clients",
-    "MCP_READ_ONLY mode, tool call logging (OWASP MCP08), and dev-mode fallback are thoughtful operational features",
-    "Input length bounding via MCP_MAX_ARG_CHARS prevents excessively long arguments from reaching git"
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata endpoint, audience validation, token expiry, and origin checking — all security tests pass",
+    "Robust option-injection prevention via _cli_value() rejecting values starting with '-' (except negative numbers) with a clear error message",
+    "Shell-free subprocess execution throughout (_resolve_program, no shell=True), confirmed clean by Bandit",
+    "MCP_READ_ONLY mode removes non-read-only tools at startup (OWASP MCP02 least privilege), with an informative stderr notice",
+    "Per-request tool call logging (OWASP MCP08) without leaking arguments or secrets",
+    "Wide Git workflow coverage: 21/22 operations including all core commands (clone, add, commit, push, pull, merge, rebase, branch, etc.)",
+    "Options-object pattern for diff (>50 parameters) keeps the tool usable by LLM clients with parameter count limits",
+    "Windows PATHEXT-aware program resolution prevents WinError 193 on .bat/.cmd wrappers"
   ],
   "ameliorations_prioritaires": [
-    "Replace raw CLI synopsis strings used as docstrings (rm, init, bisect, log, branch, commit, merge, rebase, reset, tag) with human-readable descriptions of what each tool does",
-    "Mark destructiveHint=True on tools that irreversibly discard data (restore discards working tree changes, reset --hard), and add explicit warnings in their docstrings",
-    "Add output size bounding for tools that can produce large output (log, diff, grep, show) — truncate at a configurable limit and note the truncation, to avoid overwhelming the LLM context window",
-    "Give 'log' its own description and add key log-specific options (--oneline, --graph, --pretty/--format, -n/--max-count, --since, --until, --author, --grep, --all) that are currently missing",
-    "In the diff tool, place the positional path argument after a '--' separator to avoid ambiguity with git's option parsing"
+    "Replace raw git usage synopses in docstrings (init, rm, log, show, branch, commit, tag, reset) with plain English descriptions; add explicit destructive-action warnings for rm and reset --hard",
+    "Add missing clone parameters present in the source spec: 'template', 'upload_pack', 'separate_git_dir' (currently silently ignored if passed)",
+    "Consider bounding subprocess output length before returning to the LLM (e.g. truncate at N KB with a notice) to prevent very large diff/log/grep outputs from overwhelming the context window",
+    "Remove or document _env_with_program_dir which is defined but never called in any tool — it creates dead code confusion"
   ],
-  "verdict_beta": "Solid, production-ready MCP server for Git CLI operations. The security infrastructure is excellent (OAuth2+PKCE, injection prevention, all dynamic security tests pass). The main weaknesses are documentation quality (raw synopsis strings, missing destructive-action warnings) and the lack of output bounding for potentially large git command outputs. These are real but non-blocking issues. Recommended for use with the documentation improvements noted above.",
+  "verdict_beta": "Solid, production-ready MCP server for Git CLI integration. Authentication, injection prevention, and security controls are exemplary. Main weaknesses are cosmetic: several docstrings are raw git synopses rather than human descriptions, a few clone parameters are missing, and unbounded output could overwhelm LLM contexts on large repositories. No blocking or major bugs found.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -166,32 +160,39 @@
     },
     "bugs_contredits": 0
   },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "The 'diff' and 'grep' tools are marked readOnlyHint=False even though they are purely read-only operations. Per rule 22, for a cli_app server, readOnlyHint=False is deliberate and should not be reported. However, 'grep' returns arbitrary working-tree file contents to the LLM without any untrusted-data delimiting or length bounding (rule 23/25). The output of grep can be arbitrarily large and contain content from arbitrary files, returned verbatim as 'output'. This is a concern for OWASP MCP06 (external/untrusted content returned to LLM).",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
   "defauts_hors_note": {
     "source": 0,
     "utilisateur": 0
   },
   "affirmations_spec_non_verifiees": 0,
   "scores_bruts": {
-    "score_global": 8.4,
+    "score_global": 8.3,
     "scores_par_critere": {
       "structure": 9.0,
-      "coverage": 9.5,
-      "auth": 9.5,
-      "docs": 6.5,
-      "fidelity": 8.5,
-      "robustness": 7.5
+      "coverage": 8.0,
+      "auth": 10.0,
+      "docs": 7.0,
+      "fidelity": 8.0,
+      "robustness": 8.0
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 141913,
-  "chars_evaluated": 141913,
+  "chars_total": 143030,
+  "chars_evaluated": 143030,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 55297,
-    "output_tokens": 2866,
+    "input_tokens": 55637,
+    "output_tokens": 3294,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }

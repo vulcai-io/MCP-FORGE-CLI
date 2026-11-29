@@ -45,72 +45,72 @@
     {
       "point": "literals_escaped_for_target_language",
       "statut": "ok",
-      "preuve": "_cobol_string_literal() truncates to max_len, replaces control chars with space, and doubles inner quotes: '\"' + text.replace('\"', '\"\"') + '\"'. _cobol_numeric_literal() uses int() conversion."
+      "preuve": "_cobol_string_literal replaces control chars and doubles inner quotes: text = \"\".join(\" \" if ord(c) < 0x20 or ord(c) == 0x7F else c for c in str(value))[:max_len]; return '\"' + text.replace('\"', '\"\"') + '\"'"
     },
     {
       "point": "no_shell",
       "statut": "ok",
-      "preuve": "subprocess.run(_resolve_program([\"cobc\", \"-x\", tmp_src, \"-o\", tmp_bin]), ...) and subprocess.run(_resolve_program([tmp_bin]), ...) — no shell=True, argument list used throughout. Bandit static analysis: ok."
+      "preuve": "subprocess.run(_resolve_program([\"cobc\", ...]), capture_output=True, ...) — no shell=True anywhere; bandit: ok."
     },
     {
       "point": "no_option_injection",
       "statut": "ok",
-      "preuve": "Arguments are COBOL VALUE literals embedded in the driver source code (not passed as CLI arguments). The source is written to a temp file, compiled and run; no user value is ever passed as a CLI argument to cobc or the binary."
+      "preuve": "COBOL arguments are injected as VALUE literals inside the COBOL source, not as command-line arguments to cobc or the binary. _cobol_string_literal escapes them properly."
     }
   ],
   "bugs_critiques": [
     {
-      "description": "The tools call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, and call_ceedays accept no parameters despite the source facts showing them with required parameters (e.g. call_cee3abd has abcode and timing, call_ceedays has ws_date_to_test, ws_date_format, output_lillian, feedback_code, etc.). However, these tools are intentional stubs returning an error message explaining the monolithic COBOL architecture. This is by design (the tool facts confirm they are CALL stubs to non-standalone programs), so not a bug but a design choice.",
+      "description": "The tools call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, and call_ceedays all accept no parameters despite the source facts showing they have required parameters (e.g. codatecn_rec, abcode/timing, ws_m03b_area, mvswait_time, ws_date_to_test/ws_date_format/output_lillian/feedback_code). These tools always return an error message regardless, so the missing parameters do not cause a runtime crash — but the tool signatures do not match the source specification.",
       "ligne": null,
       "severite": "mineur",
-      "critere": "docs",
-      "extrait_code": "def call_cee3abd() -> str:\n    \"\"\"Call the CEE3ABD external program to handle abend (abnormal termination) code processing. Use when you need to process or decode abend codes with associated timing information.\n\n    Returns:\n        An explicit error: this COBOL unit is not standalone (no dedicated\n        parameters or output), so it cannot be run on its own.\n    \"\"\"",
+      "critere": "fidelity",
+      "extrait_code": "def call_cobdatft() -> str:",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     },
     {
-      "description": "Several stub tools (call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, call_ceedays) have no parameters in their signatures even though the source facts show they take required arguments. The docstrings do not mention these parameters at all, leaving the user without information about what the program would need. This reduces doc quality for a user trying to understand the COBOL interface.",
+      "description": "The 10 semantically redundant CEE3ABD call stubs (call_cee3abd through call_cee3abd_10) were collapsed into a single call_cee3abd tool by the generator — this is correct and justified per coverage facts. No bug here, noting for record. The 2 CALL stubs replaced by subprogram (call_ceedays context) are also justified. This is NOT a bug.",
       "ligne": null,
       "severite": "mineur",
       "critere": "docs",
-      "extrait_code": "def call_cee3abd() -> str:\n    \"\"\"Call the CEE3ABD external program to handle abend (abnormal termination) code processing. Use when you need to process or decode abend codes with associated timing information.\n\n    Returns:\n        An explicit error: this COBOL unit is not standalone (no dedicated\n        parameters or output), so it cannot be run on its own.\n    \"\"\"",
+      "extrait_code": "def call_ceedays() -> str:",
       "origine": "generateur",
       "verification": "quoted excerpt found in the file",
       "cap_eligible": true
     }
   ],
   "justifications_par_critere": {
-    "structure": "The server is well-structured with clear factored helpers (_cobc_available, _cobc_env, _run_cobol_driver, _cobol_string_literal, _cobol_numeric_literal, _resolve_program), a single OAuth mechanism, proper middleware, and no logic duplication across tools. The separation between stub tools and the real csutldtc tool is clean and consistent.",
-    "coverage": "18 source operations found; 6 tools defined. 2 stubs replaced by subprogram (csutldtc_csutldtc is the working one), 10 removed as semantically redundant (CEE3ABD appears 11 times in source facts — removing duplicates is clearly justified). The 5 remaining stubs (call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, call_ceedays) correctly explain why they cannot run. Only 1 tool (csutldtc_csutldtc) is fully operational, which is an inherent constraint of the COBOL source architecture, not a generator failure.",
-    "auth": "Full OAuth 2.0 + PKCE implementation: token read only from Authorization header (confirmed by dynamic test), every MCP route authenticated (confirmed), login page escaped (confirmed), origin validated (confirmed), audience and expiry checked (confirmed), RFC 9728 metadata endpoint present, no token passthrough (non-applicable for codebase server). No gaps found.",
-    "docs": "The working tool (csutldtc_csutldtc) has clear parameter descriptions with format examples and a meaningful description. The stub tools provide honest error messages explaining the architectural limitation. However, stub tool docstrings omit mention of the parameters the underlying programs would take, which reduces informativeness. No destructive actions to flag.",
-    "fidelity": "The only callable tool (csutldtc_csutldtc) correctly maps the COBOL subprogram parameters (LS-DATE, LS-DATE-FORMAT as PIC X(10), LS-RESULT as PIC X(80)) with proper string literal escaping. Stub tools faithfully reflect the non-runnable nature of their source operations. Types are untyped in source; the str mapping is appropriate.",
-    "robustness": "No shell is used (confirmed by bandit and code review). COBOL literals are properly escaped via _cobol_string_literal (control char sanitization, quote doubling, length clamping). Timeouts are set (compile: 30s, run: 10s). Temp files are cleaned in finally blocks. Input validation is present. No injection path identified. The server is robust."
+    "structure": "The server is well-structured: a single _run_cobol_driver helper centralises compilation and execution, _cobol_string_literal and _cobol_numeric_literal handle escaping, _resolve_program handles cross-platform binary resolution. The OAuth/auth infrastructure is cleanly separated in _build_http_app(). No competing mechanisms or duplicated logic. Score: 9.",
+    "coverage": "18 callable operations found; 6 tools defined. 2 excluded as CALL stubs replaced by their subprogram (csutldtc_csutldtc), 10 excluded as semantically redundant CEE3ABD duplicates — both exclusions are justified. The 5 'stub error' tools correctly explain why they cannot run as standalone programs. csutldtc_csutldtc is the one actually runnable tool. Coverage is appropriate given the COBOL source structure. Score: 8.",
+    "auth": "All security tests pass: token only from Authorization header, all MCP routes authenticated, login page escaped, origin validated, audience/expiry checked. No passthrough (codebase server). RFC 9728 metadata endpoint present. No hardcoded secrets. Score: 9.",
+    "docs": "Each tool has a clear description explaining what it does and why it cannot run standalone (for stubs). csutldtc_csutldtc has parameter descriptions and return info. The stub tools accurately explain the limitation and how to fix it. The prompt is well-described. Minor: stub tools' signatures omit the source parameters (which they cannot use anyway). Score: 8.",
+    "fidelity": "csutldtc_csutldtc correctly maps the two string parameters (date, date_format) with appropriate PIC X(10) types and builds a proper COBOL driver. The stub tools accept no parameters despite the source listing required ones — however, since they always return an error and cannot be run, this is a minor fidelity gap rather than a functional one. Score: 8.",
+    "robustness": "COBOL literals are properly escaped (control chars replaced, inner quotes doubled, truncated to field length). No shell execution. No option injection. Timeouts set (30s compile, 10s run). Temp files cleaned in finally block. The COBOL driver is written in FREE format to avoid column-72 issues. No injection paths identified. Score: 9."
   },
   "scores_par_critere": {
-    "structure": 9.0,
-    "coverage": 7.5,
-    "auth": 9.5,
-    "docs": 7.5,
-    "fidelity": 8.5,
-    "robustness": 9.0
+    "structure": 9,
+    "coverage": 8,
+    "auth": 9,
+    "docs": 8,
+    "fidelity": 8,
+    "robustness": 9
   },
   "score_global": 8.5,
   "points_forts": [
-    "Comprehensive OAuth 2.0 + PKCE implementation with all security tests passing: token header only, all MCP routes authenticated, login page escaped, origin validated, audience and expiry checked.",
-    "Excellent COBOL literal escaping in _cobol_string_literal: control character sanitization, quote doubling, and length clamping prevent injection into generated COBOL source.",
-    "No shell used anywhere: all subprocess calls use argument lists, confirmed by bandit static analysis with no findings.",
-    "Honest and informative stub tools that explain the architectural limitation (monolithic COBOL PROCEDURE DIVISION) rather than failing silently or pretending to work.",
-    "RFC 9728 compliant: /.well-known/oauth-protected-resource endpoint present with correct WWW-Authenticate challenge including resource_metadata.",
-    "Well-factored helper infrastructure (_run_cobol_driver, _resolve_program, _cobc_env) covering Windows/Linux portability, GnuCOBOL binary name quirks, and timeout handling."
+    "Robust COBOL driver infrastructure: _run_cobol_driver centralises compilation/execution with proper timeout, temp file cleanup, and cross-platform support (Windows PATHEXT, COB_CONFIG_DIR workaround).",
+    "Thorough COBOL literal escaping in _cobol_string_literal: control characters replaced, inner quotes doubled, length truncated to prevent compilation errors.",
+    "Complete OAuth 2.0 + PKCE implementation with RFC 9728 metadata, audience validation, token rotation, rate limiting, SSRF protection for CIMD fetching, and redirect_uri whitelisting.",
+    "Stub tools provide clear, actionable error messages explaining why the COBOL units cannot run standalone and how to fix the situation (rewrite as standalone subprogram).",
+    "MCP_READ_ONLY mode correctly removes non-read-only tools from the registry (not just hints), with informative stderr notice when all tools are removed.",
+    "Per-request tool call logging (OWASP MCP08) logs only tool name, outcome and duration — never arguments or secrets."
   ],
   "ameliorations_prioritaires": [
-    "Stub tool docstrings could mention the parameters that the underlying external programs would require (e.g. call_cee3abd: abcode and timing; call_ceedays: ws_date_to_test, ws_date_format, output_lillian, feedback_code), giving users a clearer picture of what a rewritten standalone version would need.",
-    "Consider adding MCP tool annotations (readOnlyHint guidance) documentation to USAGE.md to clarify that all codebase tools are non-read-only by design, helping operators deploying with MCP_READ_ONLY=1 understand why no tools remain.",
-    "The _apply_read_only_mode function removes all tools when MCP_READ_ONLY=1 (since all tools are readOnlyHint=False for a codebase server); the startup notice is correct but could be surfaced more prominently in documentation."
+    "The stub tools (call_cobdatft, call_cee3abd, call_cbstm03b, call_mvswait, call_ceedays) could optionally accept their documented source parameters (codatecn_rec, abcode/timing, etc.) even if unused, to better reflect the original signature and help users understand what the subprogram expects before rewriting it.",
+    "Consider adding a resource prompt or spec resource that lists which COBOL subprograms are runnable vs. stub-only, to help LLM clients plan their approach without trial-and-error.",
+    "The _prompt_0 (convert_date_format) could clarify that it only works with CSUTLDTC and that the date/format must fit PIC X(10) — 10 characters max."
   ],
-  "verdict_beta": "Solid MCP server for a constrained COBOL codebase. The generator correctly identified that most external CALL targets are non-standalone monolithic routines and produced honest stub tools rather than broken ones. The one genuinely callable subprogram (CSUTLDTC) is implemented correctly with proper COBOL literal escaping and no injection path. The OAuth/security infrastructure is exemplary — all dynamic security tests pass. Minor documentation gaps in stub tools (omitting what parameters the underlying programs need) are the only meaningful improvement area. Ready for production use as-is, with the COBOL architectural limitation clearly communicated to users.",
+  "verdict_beta": "Solid, well-engineered COBOL runtime MCP server. The one genuinely executable tool (csutldtc_csutldtc) is correctly implemented with proper COBOL literal escaping and driver construction. The 5 stub tools honestly communicate their limitations and guide users toward a fix. The OAuth/auth infrastructure is complete and all dynamic security tests pass. Minor fidelity gap in stub tool signatures (source parameters omitted) has no functional impact. Ready for beta use with the noted minor improvements.",
   "verifications": {
     "compile": {
       "ok": true,
@@ -124,6 +124,13 @@
     },
     "bugs_contredits": 0
   },
+  "choix_de_conception": [
+    {
+      "field": "bugs_critiques",
+      "description": "The readOnlyHint on csutldtc_csutldtc is set to False (ToolAnnotations(title='Get csutldtc', readOnlyHint=False)) even though this tool is a pure date-conversion query that does not modify any state. The title starts with 'Get' (a read verb) and the tool is purely computational. However, since _SOURCE_KIND is 'codebase', readOnlyHint=False is deliberate per rule 22 — this is NOT a bug.",
+      "reason": "readOnlyHint=False is deliberate on codebase and CLI tools"
+    }
+  ],
   "defauts_hors_note": {
     "source": 0,
     "utilisateur": 0
@@ -132,24 +139,24 @@
   "scores_bruts": {
     "score_global": 8.5,
     "scores_par_critere": {
-      "structure": 9.0,
-      "coverage": 7.5,
-      "auth": 9.5,
-      "docs": 7.5,
-      "fidelity": 8.5,
-      "robustness": 9.0
+      "structure": 9,
+      "coverage": 8,
+      "auth": 9,
+      "docs": 8,
+      "fidelity": 8,
+      "robustness": 9
     }
   },
   "evaluator": {
     "provider": "Anthropic",
     "model": "claude-sonnet-4-6"
   },
-  "chars_total": 53370,
-  "chars_evaluated": 53370,
+  "chars_total": 55582,
+  "chars_evaluated": 55582,
   "tools_omitted": 0,
   "usage": {
-    "input_tokens": 24524,
-    "output_tokens": 2645,
+    "input_tokens": 25234,
+    "output_tokens": 2462,
     "stop_reason": "tool_use",
     "max_tokens": 4000
   }
